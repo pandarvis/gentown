@@ -2,8 +2,8 @@ import { Box3, Mesh, MeshStandardMaterial, Raycaster, Vector3, type BufferGeomet
 import { describe, expect, it, vi } from 'vitest';
 import { buildingsFromFeatures } from '../../data/buildings';
 import { RESPONSE_ALBI_CENTRE, ZONE_ALBI_CENTRE } from '../../data/buildings/batiment.fixtures';
-import { createLocalFrame } from '../../geo/localFrame';
-import { localToScene } from '../../geo/sceneAxes';
+import { createLocalFrame, localBounds } from '../../geo/localFrame';
+import { localToScene, sceneToLocal } from '../../geo/sceneAxes';
 import {
   BUILDING_INDEX_ATTRIBUTE,
   buildBuildings,
@@ -323,5 +323,214 @@ describe('buildBuildings : réglages et cas limites', () => {
     expect(stats.built).toBe(17_000);
     expect(meshes(group)).toHaveLength(3);
     expect(duration).toBeLessThan(15_000);
+  });
+});
+
+describe('buildBuildings : découpe par le rectangle de la zone', () => {
+  const zone = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const ground = flatHeightmap(100);
+
+  function statsOf(group: ReturnType<typeof buildBuildings>) {
+    return (group.userData as BuildingsGroupUserData).stats;
+  }
+
+  /** Positions du mesh dans le repère local (x, y) avec l'altitude. */
+  function localPositions(mesh: Mesh<BufferGeometry>): { x: number; y: number; altitude: number }[] {
+    const position = mesh.geometry.getAttribute('position');
+    return Array.from({ length: position.count }, (_, i) => {
+      const { point, altitude } = sceneToLocal({ x: position.getX(i), y: position.getY(i), z: position.getZ(i) });
+      return { ...point, altitude };
+    });
+  }
+
+  function expectInsideZone(mesh: Mesh<BufferGeometry>, box = zone): void {
+    // Positions en Float32 : tolérance d'un arrondi.
+    const eps = 1e-3;
+    for (const p of localPositions(mesh)) {
+      expect(p.x).toBeGreaterThanOrEqual(box.minX - eps);
+      expect(p.x).toBeLessThanOrEqual(box.maxX + eps);
+      expect(p.y).toBeGreaterThanOrEqual(box.minY - eps);
+      expect(p.y).toBeLessThanOrEqual(box.maxY + eps);
+    }
+  }
+
+  /**
+   * Volume fermé (le dessous mis à part, enterré et jamais construit) : chaque arête
+   * orientée n'est parcourue qu'une fois, et son inverse une fois aussi (faces jointives,
+   * orientées de façon cohérente), sauf au pied des murs, à l'altitude de la base.
+   */
+  function expectClosedVolume(mesh: Mesh<BufferGeometry>, baseY: number): void {
+    const position = mesh.geometry.getAttribute('position');
+    const key = (i: number): string =>
+      [position.getX(i), position.getY(i), position.getZ(i)].map((v) => v.toFixed(3)).join(',');
+    const edges = new Map<string, number>();
+    for (let t = 0; t < position.count / 3; t++) {
+      for (let k = 0; k < 3; k++) {
+        const edge = `${key(t * 3 + k)}|${key(t * 3 + ((k + 1) % 3))}`;
+        edges.set(edge, (edges.get(edge) ?? 0) + 1);
+      }
+    }
+    for (const [edge, count] of edges) {
+      expect(count, edge).toBe(1);
+      const [a, b] = edge.split('|');
+      if (edges.has(`${b}|${a}`)) continue;
+      // Arête sans voisine : au pied des murs seulement.
+      for (const p of [a!, b!]) expect(Number(p.split(',')[1]), edge).toBeCloseTo(baseY, 2);
+    }
+  }
+
+  it('laisse inchangé un bâtiment entièrement dans la zone', () => {
+    const building = makeBuilding([{ outer: rect(0, 0, 10, 10), holes: [rect(3, 3, 7, 7, true)] }], { id: 'DEDANS' });
+    const group = buildBuildings([building], ground, { zoneBounds: zone });
+    const whole = onlyMesh(buildBuildings([building], ground));
+
+    expect(onlyMesh(group).geometry.getAttribute('position').array).toEqual(whole.geometry.getAttribute('position').array);
+    expect(statsOf(group)).toMatchObject({ built: 1, clipped: 0, outside: 0 });
+  });
+
+  it('ignore un bâtiment entièrement hors de la zone', () => {
+    const building = makeBuilding([{ outer: rect(60, 0, 70, 10), holes: [] }], { id: 'DEHORS' });
+    const group = buildBuildings([building], ground, { zoneBounds: zone });
+
+    expect(group.children).toHaveLength(0);
+    expect(statsOf(group)).toMatchObject({ input: 1, built: 0, outside: 1, clipped: 0 });
+  });
+
+  it('découpe un bâtiment à cheval : mur fermé sur la ligne de coupe, rien hors zone, identifiant gardé', () => {
+    const building = makeBuilding([{ outer: rect(40, 0, 60, 10), holes: [] }], {
+      id: 'BATIMENT_A_CHEVAL',
+      category: 'monument',
+      height: 12,
+    });
+    const group = buildBuildings([building], ground, { zoneBounds: zone });
+    const mesh = onlyMesh(group);
+
+    expect(statsOf(group)).toMatchObject({ built: 1, clipped: 1, outside: 0 });
+    expect(mesh.userData.category).toBe('monument');
+    expect(mesh.userData.buildingIds).toEqual(['BATIMENT_A_CHEVAL']);
+    for (let t = 0; t < triangleCount(mesh); t++) expect(buildingIdAtFace(mesh, t)).toBe('BATIMENT_A_CHEVAL');
+    expect(triangleCount(mesh)).toBe(10); // 4 murs, toit en 2 triangles
+    expectInsideZone(mesh);
+    const box = boxOf(mesh);
+    expect(box.max.x).toBeCloseTo(50);
+    expect(box.min.y).toBeCloseTo(99);
+    expect(box.max.y).toBeCloseTo(112);
+
+    // Mur de coupe : plan x = 50, normale vers l'est (dehors), du pied à la gouttière.
+    const cutWall = allTriangles(mesh).filter((t) => t.points.every((p) => Math.abs(p.x - 50) < 1e-4));
+    expect(cutWall).toHaveLength(2);
+    for (const t of cutWall) expect(t.normal.x).toBeGreaterThan(0);
+    expect(cutWall.reduce((sum, t) => sum + t.normal.length() / 2, 0)).toBeCloseTo(10 * 13);
+    expectClosedVolume(mesh, 99);
+  });
+
+  it('coupe en deux morceaux une emprise concave en L, qui restent un seul bâtiment', () => {
+    // L tourné de 45° (chevron « < ») : coude à l'est, hors zone (x > 50).
+    const l = [
+      { x: 70, y: 0 },
+      { x: 40, y: 30 },
+      { x: 34, y: 24 },
+      { x: 58, y: 0 },
+      { x: 34, y: -24 },
+      { x: 40, y: -30 },
+    ];
+    const building = makeBuilding([{ outer: l, holes: [] }], { id: 'EN_L', category: 'immeuble' });
+    const group = buildBuildings([building], ground, { zoneBounds: zone, simplifyTolerance: 0 });
+    const mesh = onlyMesh(group);
+
+    expect(mesh.userData.buildingIds).toEqual(['EN_L']);
+    expect(statsOf(group)).toMatchObject({ built: 1, clipped: 1 });
+    const triangles = allTriangles(mesh);
+    const roof = triangles.filter((t) => t.normal.y > 1e-6);
+    // Deux morceaux quadrilatères : 2 × 4 murs de 2 triangles, 2 toits de 2 triangles.
+    expect(triangles).toHaveLength(8 * 2 + 2 * 2);
+    expect(roof.some((t) => t.center.z < 0)).toBe(true); // morceau nord (z = −y)
+    expect(roof.some((t) => t.center.z > 0)).toBe(true); // morceau sud
+    // Aucune facette au-dessus du coude retiré, entre les deux morceaux.
+    for (const t of roof) expect(Math.abs(t.center.z)).toBeGreaterThan(5);
+    expectInsideZone(mesh);
+    expectClosedVolume(mesh, 99);
+  });
+
+  it('découpe une emprise avec cour intérieure coupée par le bord', () => {
+    const building = makeBuilding([{ outer: rect(30, -20, 70, 20), holes: [rect(40, -10, 60, 10, true)] }], {
+      id: 'COUR',
+      height: 9,
+    });
+    const mesh = onlyMesh(buildBuildings([building], ground, { zoneBounds: zone }));
+    const triangles = allTriangles(mesh);
+    const roof = triangles.filter((t) => t.normal.y > 1e-6);
+
+    expect(roof.reduce((sum, t) => sum + t.normal.length() / 2, 0)).toBeCloseTo(20 * 40 - 10 * 20);
+    // Contour en C de 8 côtés : 8 murs, dont 2 sur la ligne de coupe.
+    expect(triangles.filter((t) => Math.abs(t.normal.y) <= 1e-6)).toHaveLength(16);
+    const cutWalls = triangles.filter((t) => t.points.every((p) => Math.abs(p.x - 50) < 1e-4));
+    expect(cutWalls).toHaveLength(4);
+    expectInsideZone(mesh);
+    expectClosedVolume(mesh, 99);
+  });
+
+  it('fait disparaître un morceau plus petit que minArea après découpe', () => {
+    // 0,5 m × 4 m dans la zone : 2 m² < 4 m².
+    const building = makeBuilding([{ outer: rect(49.5, 0, 60, 4), holes: [] }], { id: 'BORD' });
+    const group = buildBuildings([building], ground, { zoneBounds: zone, minArea: 4 });
+
+    expect(group.children).toHaveLength(0);
+    expect(statsOf(group)).toMatchObject({ built: 0, tooSmall: 1, outside: 0 });
+  });
+
+  it('garde les bâtiments entiers avec clipToZone: false', () => {
+    const building = makeBuilding([{ outer: rect(40, 0, 60, 10), holes: [] }]);
+    const group = buildBuildings([building], ground, { zoneBounds: zone, clipToZone: false });
+
+    expect(boxOf(onlyMesh(group)).max.x).toBeCloseTo(60);
+    expect(statsOf(group)).toMatchObject({ built: 1, clipped: 0, outside: 0 });
+  });
+
+  it('découpe une ville synthétique bruitée : volumes fermés, rien hors zone', () => {
+    const buildings = syntheticCity(3000, 1200, 3);
+    // Bords qui tombent au milieu des îlots (pas de 1200 / 55 m environ).
+    const box = { minX: -401.3, minY: -377.7, maxX: 388.9, maxY: 412.1 };
+    const group = buildBuildings(buildings, ground, { zoneBounds: box });
+    const stats = statsOf(group);
+
+    expect(stats.clipped).toBeGreaterThan(50);
+    expect(stats.outside).toBeGreaterThan(1000);
+    expect(stats.built + stats.tooSmall + stats.outside).toBe(3000);
+    for (const mesh of meshes(group)) {
+      expectInsideZone(mesh, box);
+      expectClosedVolume(mesh, 99);
+    }
+  });
+
+  it('découpe les bâtiments réels du centre d’Albi (cathédrale coupée au coin) : rien ne dépasse du bloc', () => {
+    const frame = createLocalFrame(ZONE_ALBI_CENTRE);
+    const { buildings } = buildingsFromFeatures(RESPONSE_ALBI_CENTRE.features, frame);
+    const cathedral = buildings.find((b) => b.id === 'BATIMENT0000000339387174')!;
+    // Zone dont le coin nord-est tombe au milieu de la cathédrale (emprise réelle, concave).
+    const bounds = {
+      ...localBounds(frame),
+      maxX: (cathedral.bounds.minX + cathedral.bounds.maxX) / 2,
+      maxY: (cathedral.bounds.minY + cathedral.bounds.maxY) / 2,
+    };
+    const group = buildBuildings(buildings, flatHeightmap(170), { zoneBounds: bounds });
+    const stats = statsOf(group);
+
+    expect(stats.built + stats.tooSmall + stats.outside).toBe(buildings.length);
+    expect(stats.clipped).toBeGreaterThan(0);
+    expect(stats.outside).toBeGreaterThan(0);
+    for (const mesh of meshes(group)) expectInsideZone(mesh, bounds);
+
+    const monuments = meshOf(group, 'monument');
+    const range = buildingTriangles(monuments, cathedral.id)!;
+    expect(range.count).toBeGreaterThan(0);
+    const cut = allTriangles(monuments)
+      .slice(range.start, range.start + range.count)
+      .filter((t) => t.points.every((p) => Math.abs(p.x - bounds.maxX) < 1e-3));
+    expect(cut.length).toBeGreaterThan(0); // mur de coupe sur le bord est
+    // Volume fermé, cathédrale seule.
+    const single = buildBuildings([cathedral], flatHeightmap(170), { zoneBounds: bounds });
+    const mesh = onlyMesh(single);
+    expectClosedVolume(mesh, Math.min(...localPositions(mesh).map((p) => p.altitude)));
   });
 });

@@ -5,9 +5,12 @@
  * Fonction pure : n'utilise pas WebGL, tourne dans Node (tests).
  */
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial } from 'three';
-import type { Building } from '../../data/buildings';
+import type { Building, FootprintPolygon } from '../../data/buildings';
+import { signedArea } from '../../data/buildings/geometry';
 import type { Heightmap } from '../../data/terrain';
 import { localToScene } from '../../geo/sceneAxes';
+import type { LocalBBox } from '../../geo/types';
+import { clipFootprint } from './clip';
 import { buildingGround, type GroundSource } from './ground';
 import { flatRoof } from './roof';
 import { simplifyFootprint } from './simplify';
@@ -57,10 +60,14 @@ export interface BuildBuildingsStats {
   readonly input: number;
   /** Bâtiments construits. */
   readonly built: number;
-  /** Bâtiments ignorés car plus petits que `minArea`. */
+  /** Bâtiments ignorés car plus petits que `minArea` (après découpe, le cas échéant). */
   readonly tooSmall: number;
   /** Bâtiments ignorés car leur hauteur n'est pas un nombre positif. */
   readonly invalid: number;
+  /** Bâtiments ignorés car entièrement hors de la zone (découpe activée). */
+  readonly outside: number;
+  /** Bâtiments construits découpés au bord de la zone. */
+  readonly clipped: number;
   /** Bâtiments construits par catégorie de scène. */
   readonly byCategory: Readonly<Record<BuildingSceneCategory, number>>;
   /** Origine de l'altitude du sol des bâtiments construits. */
@@ -169,12 +176,23 @@ class CategoryBuffer {
   }
 }
 
+/** Vrai si les deux rectangles ont une surface commune (se toucher par un bord ne suffit pas). */
+function boundsOverlap(a: LocalBBox, b: LocalBBox): boolean {
+  return a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
+}
+
+/** Morceaux de découpe : ceux de moins de `minArea` m² disparaissent (seuil de la simplification). */
+function dropSmallParts(polygons: readonly FootprintPolygon[], minArea: number): FootprintPolygon[] {
+  return polygons.filter(({ outer }) => Math.abs(signedArea(outer)) >= minArea);
+}
+
 /**
  * Construit les bâtiments en 3D low poly, posés sur le relief.
  *
  * Pour chaque bâtiment :
- * 1. emprise simplifiée (Douglas-Peucker, `simplifyTolerance`), parties et cours de moins
- *    de `minArea` m² retirées ; un bâtiment sans partie restante est ignoré ;
+ * 1. emprise simplifiée (Douglas-Peucker, `simplifyTolerance`), puis découpée par le
+ *    rectangle de la zone (`zoneBounds`, sauf `clipToZone: false`) ; parties et cours de
+ *    moins de `minArea` m² retirées ; un bâtiment sans partie restante est ignoré ;
  * 2. sol et base (`buildingGround`) : base sous le point le plus bas du relief sous
  *    l'emprise, gouttière à `sol + building.height` ;
  * 3. un mur (deux triangles, une facette) par côté de chaque anneau, trous compris ;
@@ -199,12 +217,15 @@ export function buildBuildings(
   const altitudeOffset = options.altitudeOffset ?? 0;
   const roof = options.roof ?? flatRoof;
   const categoryOf = options.categoryOf ?? ((building: Building) => SCENE_CATEGORY_OF[building.category]);
+  const zone = options.clipToZone === false ? null : (options.zoneBounds ?? null);
 
   const buffers = new Map<BuildingSceneCategory, CategoryBuffer>();
   const byCategory: Record<BuildingSceneCategory, number> = { maison: 0, immeuble: 0, monument: 0 };
   const groundSources: Record<GroundSource, number> = { ign: 0, relief: 0, defaut: 0 };
   let tooSmall = 0;
   let invalid = 0;
+  let outside = 0;
+  let clipped = 0;
   let verticesBefore = 0;
   let verticesAfter = 0;
 
@@ -213,10 +234,31 @@ export function buildBuildings(
       invalid++;
       continue;
     }
-    const polygons = simplifyFootprint(building.footprint, simplifyTolerance, minArea);
+    if (zone && !boundsOverlap(building.bounds, zone)) {
+      outside++;
+      continue;
+    }
+    let polygons = simplifyFootprint(building.footprint, simplifyTolerance, minArea);
     if (polygons.length === 0) {
       tooSmall++;
       continue;
+    }
+    let cut = false;
+    if (zone) {
+      // Découpe après simplification : la coupe reste droite, exactement sur le bord.
+      const result = clipFootprint(polygons, zone);
+      if (result.polygons.length === 0) {
+        outside++;
+        continue;
+      }
+      if (result.clipped) {
+        cut = true;
+        polygons = dropSmallParts(result.polygons, minArea);
+        if (polygons.length === 0) {
+          tooSmall++;
+          continue;
+        }
+      }
     }
 
     const category = categoryOf(building);
@@ -259,6 +301,7 @@ export function buildBuildings(
     }
     byCategory[category]++;
     groundSources[source]++;
+    if (cut) clipped++;
   }
 
   const group = new Group();
@@ -277,6 +320,8 @@ export function buildBuildings(
       built: byCategory.maison + byCategory.immeuble + byCategory.monument,
       tooSmall,
       invalid,
+      outside,
+      clipped,
       byCategory,
       groundSources,
       footprintVertices: { before: verticesBefore, after: verticesAfter },

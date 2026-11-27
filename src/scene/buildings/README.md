@@ -7,7 +7,10 @@ Bâtiments 3D low poly, posés sur le relief, à partir des bâtiments BD TOPO
 import { buildBuildings } from './scene/buildings';
 
 const { buildings } = zoneData.buildings!;
-const group = buildBuildings(buildings, zoneData.terrain, { simplifyTolerance: 0.75 });
+const group = buildBuildings(buildings, zoneData.terrain, {
+  simplifyTolerance: 0.75,
+  zoneBounds: localBounds(zoneData.frame), // découpe net sur la zone (comme le terrain)
+});
 scene.add(group);
 ```
 
@@ -18,6 +21,7 @@ assemblés dans la vue par `src/scene/city/`.
 
 - `buildBuildings.ts` : `buildBuildings`, fusion par catégorie, `userData` des meshes.
 - `simplify.ts` : Douglas-Peucker sur les emprises, contrôle de validité des anneaux.
+- `clip.ts` : découpe des emprises par le rectangle de la zone (`clipFootprint`).
 - `ground.ts` : altitude du sol et de la base de chaque bâtiment.
 - `roof.ts` : triangulation (earcut de three.js) et toit plat `flatRoof`.
 - `faces.ts` : face → bâtiment, bâtiment → triangles.
@@ -32,18 +36,49 @@ assemblés dans la vue par `src/scene/city/`.
    est divisée par 2, puis par 4, puis l'anneau d'origine est gardé. Les cours de moins de
    `minArea` m² (4 m² par défaut) sont bouchées, les parties d'emprise de moins de
    `minArea` m² retirées ; un bâtiment sans partie restante est ignoré.
-2. **Sol et base** (`ground.ts`) : on cherche le point le plus bas du relief sous
+2. **Découpe par la zone** (`clip.ts`), si `zoneBounds` est donné (`buildCity` y passe
+   l'emprise de la zone, celle du terrain) : le chargement BD TOPO garde entiers les
+   bâtiments qui touchent la zone, on les découpe ici net sur son rectangle, pour que la
+   ville se lise comme un bloc de maquette. Voir « Découpe au bord de la zone » plus bas.
+3. **Sol et base** (`ground.ts`) : on cherche le point le plus bas du relief sous
    l'emprise (sommets, points le long des côtés tous les demi-pas de grille, nœuds de
    grille à l'intérieur). Le **sol** est l'altitude IGN `altitude_minimale_sol` si elle
    est connue et à moins de `groundTolerance` m (3 m) de ce point bas, sinon ce point bas.
    La **base** des murs est `baseDepth` m (1 m) sous le plus bas des deux : aucun
    bâtiment ne flotte sur une pente. Sans donnée de relief sous l'emprise : altitude IGN,
    sinon altitude minimale du relief. Sans relief du tout (`heightmap` nul) : sol à 0.
-3. **Murs** : de la base à la gouttière (`sol + building.height`, hauteur IGN sol →
+4. **Murs** : de la base à la gouttière (`sol + building.height`, hauteur IGN sol →
    gouttière). Un mur par côté de chaque anneau, cours comprises, soit 2 triangles et
    une facette. Pas de face sous la base (enterrée, jamais vue).
-4. **Toit** : `options.roof`, appelée pour chaque bâtiment (`RoofBuilder`). Par défaut
+5. **Toit** : `options.roof`, appelée pour chaque bâtiment (`RoofBuilder`). Par défaut
    `flatRoof` : une facette horizontale par partie d'emprise, à la gouttière.
+
+## Découpe au bord de la zone
+
+Réglages : `zoneBounds` (rectangle de la zone en repère local ; sans lui, pas de
+découpe) et `clipToZone` (`true` par défaut ; `false` garde les bâtiments entiers). Dans
+la ville : `buildCity(zoneData, { buildings: { clipToZone: false } })`.
+
+- **Après la simplification** : la ligne de coupe reste droite, exactement sur le bord
+  (une simplification après coup pourrait la biaiser).
+- **Méthode** (Weiler-Atherton réduit à une fenêtre rectangulaire) : chaque anneau est
+  coupé en chaînes intérieures au rectangle, qui entrent et sortent par le bord ; les
+  chaînes sont recousues le long du bord, dans le sens trigonométrique, coins compris.
+  Une emprise concave qui sort et rentre donne plusieurs morceaux séparés, sans les
+  arêtes aller-retour le long du bord de Sutherland-Hodgman. Une cour coupée par le bord
+  devient une encoche ; une cour entièrement dedans reste une cour. Points du bord comptés
+  dehors : un côté posé sur le bord, un sommet qui le touche ne créent pas de morceau
+  parasite. Points de coupe collés exactement au bord.
+- **Volume fermé** : les côtés créés sur la ligne de coupe sont des côtés comme les
+  autres, ils reçoivent leur mur (normale vers l'extérieur de la zone) ; toit et murs
+  restent jointifs (seul le dessous, enterré, n'est pas construit).
+- **Identité** : tous les morceaux d'un bâtiment restent ce bâtiment (même identifiant
+  IGN, même catégorie, triangles contigus) ; la correspondance face → bâtiment est
+  intacte. `RoofInput.polygons` est l'emprise découpée, `building.footprint` l'emprise
+  entière d'origine.
+- **Petits morceaux** : un morceau de moins de `minArea` m² disparaît ; un bâtiment sans
+  morceau restant compte dans `stats.tooSmall`, un bâtiment sans rien dans la zone dans
+  `stats.outside` ; `stats.clipped` compte les bâtiments découpés.
 
 Toutes les positions passent par `localToScene` (`src/geo/sceneAxes.ts`) : `x` est,
 `y` altitude, `z` sud. Les altitudes sont les altitudes NGF réelles, comme celles de

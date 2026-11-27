@@ -7,6 +7,7 @@
  */
 import type { Building, BuildingCategory, FootprintPolygon } from '../../data/buildings';
 import type { ZoneSource } from '../../data/zone';
+import type { LocalBBox } from '../../geo/types';
 import { PALETTE } from '../palette';
 
 /** Catégorie d'un bâtiment dans la scène (et plus tard dans l'export SVG). */
@@ -81,12 +82,23 @@ export interface BuildBuildingsOptions {
   readonly roof?: RoofBuilder;
   /** Catégorie de scène d'un bâtiment. Défaut : `SCENE_CATEGORY_OF[building.category]`. */
   readonly categoryOf?: (building: Building) => BuildingSceneCategory;
+  /**
+   * Rectangle de la zone dans le repère local (m). Les emprises sont découpées net sur ce
+   * rectangle (sauf `clipToZone: false`) : rien ne dépasse du bloc. Sans rectangle (défaut),
+   * pas de découpe. `buildCity` y passe l'emprise de la zone, celle du terrain.
+   */
+  readonly zoneBounds?: LocalBBox | null;
+  /** `false` désactive la découpe par `zoneBounds` (bâtiments entiers). Défaut : `true`. */
+  readonly clipToZone?: boolean;
 }
 
 /** Ce qu'une fonction de toit reçoit pour un bâtiment. */
 export interface RoofInput {
   readonly building: Building;
-  /** Emprise simplifiée (contours trigonométriques, trous horaires), celle des murs. */
+  /**
+   * Emprise simplifiée, découpée par la zone (contours trigonométriques, trous horaires),
+   * celle des murs. `building.footprint` reste l'emprise entière d'origine.
+   */
   readonly polygons: readonly FootprintPolygon[];
   /** Altitude du haut des murs (gouttière), en m (avant `altitudeOffset`). */
   readonly eaveAltitude: number;

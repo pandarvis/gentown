@@ -86,6 +86,8 @@ export function cityBuildSteps(
     // Sol plat : chaque bâtiment est posé dessus, même si son altitude IGN en diffère.
     batiments: () =>
       buildBuildings(zoneData.buildings!.buildings, getRelief(), {
+        // Découpés net sur l'emprise de la zone, celle du terrain (`clipToZone: false` pour garder les bâtiments entiers).
+        zoneBounds: plan.bounds,
         ...(flat ? { groundTolerance: 0 } : {}),
         ...options.buildings,
       }),
