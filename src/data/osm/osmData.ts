@@ -1,14 +1,15 @@
 /**
  * Données OpenStreetMap d'une zone : requête Overpass → objets normalisés en mètres.
  *
- * `loadOsmData` fait tout (une requête, puis la lecture) ; `buildOsmData` ne fait que la
+ * `loadOsmData` fait tout (la requête, découpée si besoin, puis la lecture) ; `buildOsmData` ne fait que la
  * lecture d'une réponse déjà reçue : pure, testée sur des réponses enregistrées.
  */
 import type { GeoBBox, LocalBBox, LocalPoint } from '../../geo/types';
 import { createLocalFrame, localBounds, type LocalFrame } from '../../geo/localFrame';
 import { clipPolygon, clipPolyline, dedupe } from './geometry';
 import { assembleRings, nestingDepths, orientByNesting, type MemberWay } from './multipolygon';
-import { buildOverpassQuery, fetchOverpass, OsmError, type OverpassOptions } from './overpass';
+import { OsmError } from './overpass';
+import { fetchOverpassZone, type OverpassZoneOptions } from './split';
 import { parseWidth, readRoadTags, readWaterwayLine, vegetationAreaType, waterAreaType } from './tags';
 import type {
   OsmData,
@@ -18,18 +19,20 @@ import type {
   OsmWater,
 } from './types';
 
-export interface LoadOsmOptions extends OverpassOptions {
+export interface LoadOsmOptions extends OverpassZoneOptions {
   /** Repère local à utiliser ; créé depuis la zone si absent. */
   frame?: LocalFrame;
 }
 
 /**
  * Charge les routes, l'eau et la végétation d'une zone depuis OpenStreetMap.
- * Une seule requête Overpass. Lève une `OsmError` (message en français) en cas d'échec.
+ * Une requête Overpass ; une grande zone trop lourde est découpée en parties, fusionnées
+ * avant la lecture (voir `split.ts`). Lève une `OsmError` (message en français) en cas d'échec.
  */
 export async function loadOsmData(bbox: GeoBBox, options: LoadOsmOptions = {}): Promise<OsmData> {
-  const frame = options.frame ?? createLocalFrame(bbox);
-  const response = await fetchOverpass(buildOverpassQuery(bbox), options);
+  const { frame: givenFrame, ...overpass } = options;
+  const frame = givenFrame ?? createLocalFrame(bbox);
+  const response = await fetchOverpassZone(bbox, overpass);
   return buildOsmData(response, frame);
 }
 

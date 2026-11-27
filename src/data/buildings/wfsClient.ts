@@ -14,7 +14,7 @@
  * - Débit limité par la Géoplateforme : une réponse 429 est retentée après une courte pause.
  *
  * Ordre de grandeur : centre d'Albi, 1 km × 1 km ≈ 2 600 bâtiments (une page, ~2 Mo) ;
- * 3 km × 3 km ≈ 17 000 bâtiments (4 pages).
+ * 3 km × 3 km ≈ 17 000 bâtiments (4 pages) ; 6 km × 6 km ≈ 36 000 bâtiments (8 pages, 28 Mo, 8 s).
  */
 import type { Lambert93BBox } from '../../geo/types';
 
@@ -45,8 +45,8 @@ export const MAX_PAGE_SIZE = 5000;
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
 /**
- * Nombre maximal de bâtiments pour une zone. Une zone de 3 km × 3 km en compte quelques
- * dizaines de milliers au pire (centre de grande ville) ; au-delà, on refuse plutôt que
+ * Nombre maximal de bâtiments pour une zone. Une zone de 6 km × 6 km en compte 36 000 à Albi,
+ * davantage dans une grande ville ; au-delà de cette limite, on refuse plutôt que
  * de bloquer le navigateur.
  */
 export const DEFAULT_MAX_FEATURES = 60_000;

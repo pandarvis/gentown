@@ -28,6 +28,15 @@ export {
   type OverpassOptions,
 } from './overpass';
 export {
+  fetchOverpassZone,
+  mergeOverpassResponses,
+  splitBBox,
+  OVERPASS_PART_MAX_SIDE_M,
+  OVERPASS_PART_PAUSE_MS,
+  OVERPASS_SPLIT_ON,
+  type OverpassZoneOptions,
+} from './split';
+export {
   ROAD_WIDTHS,
   DEFAULT_ROAD_WIDTH,
   LANE_WIDTH,

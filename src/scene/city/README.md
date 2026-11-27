@@ -102,6 +102,14 @@ couleurs à la place de celles de `PALETTE`.
 | Zone proposée au centre d'Albi (1 km × 1 km) | 48 040 | 133 ms | 60 |
 | Centre historique (2.1364, 43.924 → 2.1488, 43.933) | 71 274 | 96 à 141 ms | 60 |
 | Centre d'Albi 3 km × 3 km | 438 170 (698 000 dessinés avec la passe d'ombres) | 438 ms | 60, rotation comprise |
+| Albi 4 km × 4 km (centre 2.1426, 43.9285) | 720 523 (1,09 million dessinés) | 1,15 s | 60, rotation comprise |
+| Albi 5 km × 5 km | 1 021 894 (1,50 million dessinés) | 1,67 s | 60, rotation comprise |
+| Albi 6 km × 6 km | 1 339 596 (1,89 million dessinés) | 2,10 s | 60, rotation comprise |
+| Albi 6 km × 5,9 km, nord-est (bois, collines) | 1 572 953 (2,0 millions dessinés) | 2,2 s (4,0 s au premier affichage) | 60, en vue du ciel et en vue piéton |
+
+Grandes zones (jusqu'à 6 km de côté, voir `src/data/zone/README.md`) : la fluidité ne tombe
+pas, le maillage n'est donc pas simplifié selon la taille de la zone. La construction
+reste découpée en trois couches, avec une main rendue au navigateur entre elles.
 
 60 images / s est la limite de l'écran (synchronisation verticale). Mémoire graphique
 stable d'une zone à l'autre (11 géométries pour une ville, aucune accumulation).

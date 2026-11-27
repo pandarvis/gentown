@@ -21,6 +21,8 @@ apparaissent : c'est la condition de la licence ODbL.
 
 - `overpass.ts` : requête Overpass (`buildOverpassQuery`) et client (`fetchOverpass`),
   erreurs `OsmError` avec message en français.
+- `split.ts` : grandes zones : découpage en parties (`splitBBox`), fusion des réponses
+  (`mergeOverpassResponses`), requête de toute la zone (`fetchOverpassZone`).
 - `tags.ts` : lecture des étiquettes : catégorie, type, largeurs estimées (`ROAD_WIDTHS`).
 - `multipolygon.ts` : recoud les anneaux des relations multipolygones.
 - `geometry.ts` : aires, découpe des lignes et des surfaces au rectangle de la zone.
@@ -30,10 +32,25 @@ apparaissent : c'est la condition de la licence ODbL.
 
 ## Choix
 
-- **Une seule requête par zone**, en POST `application/x-www-form-urlencoded` sans
+- **Une requête par zone**, en POST `application/x-www-form-urlencoded` sans
   en-tête personnalisé : requête CORS « simple », sans pré-vol. Instance principale
   `overpass-api.de`, puis une seule tentative sur l'instance de secours
   (`OVERPASS_FALLBACK_URL`, ou `endpoints` en option). Jamais de relance en boucle.
+- **Grandes zones** (plus de 3 km de côté, `split.ts`) : on essaie d'abord la zone entière.
+  Si elle est trop lourde (réponse tronquée) ou trop longue (délai dépassé), on n'essaie
+  pas l'instance de secours avec la même requête (`giveUpOn`) : la zone est découpée en
+  parties d'au plus `OVERPASS_PART_MAX_SIDE_M` = 3 km de côté (`splitBBox` ; 6 km → 4
+  parties), demandées l'une après l'autre avec une pause de 2 s, chacune avec son
+  instance de secours. L'avancement est donné par partie (« partie 2 sur 4 »). Les
+  réponses sont fusionnées (`mergeOverpassResponses`) avant la lecture : chaque nœud,
+  chemin et relation une seule fois, la copie avec étiquettes l'emporte sur celle de
+  `out skel`. Comme chaque partie renvoie les chemins complets des multipolygones qu'elle
+  touche, le Tarn reste un seul multipolygone, îlots compris. Une partie en échec fait
+  échouer la source (avec toutes les tentatives dans `attempts`) : pas de ville à trous.
+  Les autres pannes de la zone entière (serveur surchargé, trop de demandes, réseau) ne
+  déclenchent pas de découpage : multiplier les requêtes n'y changerait rien.
+  Mesures (Albi, 6 km) : une requête 44 s, quatre parties 127 s, même résultat
+  (`src/data/zone/README.md`).
 - **Erreurs** : 429 → « trop de demandes, attendez… » (avec le délai `Retry-After` s'il
   est donné) ; 502/503/504 → serveur surchargé ; délai dépassé côté navigateur ;
   réponse tronquée par le serveur (`remark: runtime error`) → zone trop lourde.

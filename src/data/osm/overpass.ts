@@ -1,12 +1,14 @@
 /**
- * Client Overpass API : une seule requête `[out:json]` par zone.
+ * Client Overpass API : une requête `[out:json]` (une grande zone dont la requête est
+ * trop lourde est découpée en parties, voir `split.ts`).
  *
  * Overpass est le service public de lecture d'OpenStreetMap, gratuit et sans clé.
  * Politique d'usage (https://dev.overpass-api.de/overpass-doc/en/preface/commons.html) :
  * - une requête à la fois, pas de relance en boucle : en cas d'échec, on essaie une seule
  *   fois l'instance de secours, puis on rend la main avec un message clair ;
- * - un délai serveur raisonnable (`[timeout:…]`) et une emprise limitée (≤ 3 km de côté,
- *   voir `ZONE_LIMITS`) ;
+ * - un délai serveur raisonnable (`[timeout:…]`) et une emprise limitée (voir
+ *   `ZONE_LIMITS` ; au-delà de 3 km de côté, une requête trop lourde est découpée en
+ *   parties demandées l'une après l'autre, voir `split.ts`) ;
  * - requête POST en `application/x-www-form-urlencoded`, sans en-tête personnalisé :
  *   c'est une requête « simple » au sens CORS, sans pré-vol ; les deux instances
  *   par défaut répondent `Access-Control-Allow-Origin: *`.
@@ -140,6 +142,12 @@ export interface OverpassOptions {
   fetch?: typeof fetch;
   /** Délai maximal par tentative, en millisecondes. */
   timeoutMs?: number;
+  /**
+   * Erreurs après lesquelles on n'essaie pas l'instance suivante (aucune par défaut).
+   * Sert aux grandes zones : une requête trop lourde pour une instance l'est aussi pour
+   * l'autre, mieux vaut passer tout de suite au découpage (`split.ts`).
+   */
+  giveUpOn?: ReadonlySet<OsmErrorKind>;
 }
 
 /** Vrai si l'erreur vient d'une annulation via `signal`. */
@@ -190,7 +198,7 @@ export async function fetchOverpass(query: string, options: OverpassOptions = {}
       }
       attempts.push(...error.attempts);
       lastError = error;
-      if (!RETRY_ELSEWHERE.has(error.kind)) {
+      if (!RETRY_ELSEWHERE.has(error.kind) || options.giveUpOn?.has(error.kind)) {
         break;
       }
     }

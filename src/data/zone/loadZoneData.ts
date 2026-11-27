@@ -26,8 +26,9 @@ export interface SourceLoadContext {
   readonly frame: LocalFrame;
   readonly signal: AbortSignal;
   /**
-   * Avancement : objets reçus et total annoncé (bâtiments), ou tuiles reçues et
-   * nombre de tuiles (relief).
+   * Avancement : objets reçus et total annoncé (bâtiments), tuiles reçues et
+   * nombre de tuiles (relief), ou parties reçues et nombre de parties (OpenStreetMap,
+   * grande zone découpée).
    */
   readonly onProgress: (loaded: number, total: number | null) => void;
 }
@@ -40,7 +41,7 @@ export type ZoneLoaders = { readonly [S in ZoneSource]: SourceLoader<S> };
 export const DEFAULT_ZONE_LOADERS: ZoneLoaders = {
   batiments: (zone, { frame, signal, onProgress }) =>
     loadBuildings(zone, { frame, signal, onProgress: ({ loaded, total }) => onProgress(loaded, total) }),
-  osm: (zone, { frame, signal }) => loadOsmData(zone, { frame, signal }),
+  osm: (zone, { frame, signal, onProgress }) => loadOsmData(zone, { frame, signal, onProgress }),
   relief: (zone, { signal, onProgress }) => fetchHeightmap(zone, { signal, onProgress }),
 };
 
@@ -191,7 +192,7 @@ export async function loadZoneData(zone: GeoBBox, options: LoadZoneOptions = {})
         frame,
         signal,
         onProgress: (loaded, total) => {
-          if (source === 'relief') update(source, { status: 'en-cours', done: loaded, total });
+          if (source === 'relief' || source === 'osm') update(source, { status: 'en-cours', done: loaded, total });
           else update(source, { status: 'en-cours', count: loaded, total });
         },
       });
