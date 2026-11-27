@@ -1,0 +1,25 @@
+{
+  "name": "gentown",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Génère une ville en 3D low poly à partir des données IGN et OpenStreetMap, et l'exporte en SVG.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --open",
+    "build": "tsc && vite build",
+    "test": "vitest run",
+    "preview": "vite preview"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}
