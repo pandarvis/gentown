@@ -3,10 +3,11 @@
  *
  * Convention commune à tous les objets 3D de gentown : chaque mesh porte
  * `userData.category` et `userData.source`, avec un `MeshStandardMaterial`
- * en `flatShading` et une couleur provisoire par catégorie.
+ * en `flatShading` et une couleur par catégorie (palette centralisée, `src/scene/palette.ts`).
  */
 import type { Building, BuildingCategory, FootprintPolygon } from '../../data/buildings';
 import type { ZoneSource } from '../../data/zone';
+import { PALETTE } from '../palette';
 
 /** Catégorie d'un bâtiment dans la scène (et plus tard dans l'export SVG). */
 export type BuildingSceneCategory = 'maison' | 'immeuble' | 'monument';
@@ -27,13 +28,13 @@ export const SCENE_CATEGORY_OF: Readonly<Record<BuildingCategory, BuildingSceneC
 };
 
 /**
- * Couleurs provisoires par catégorie (la palette sera centralisée plus tard).
- * Tons de bois clair à foncé, lisibles sous l'éclairage de `createScene`.
+ * Couleurs par défaut par catégorie, tirées de la palette centralisée
+ * (`src/scene/palette.ts`) : tons de bois clair à foncé.
  */
 export const BUILDING_COLORS: Readonly<Record<BuildingSceneCategory, number>> = {
-  maison: 0xe8d5b0,
-  immeuble: 0xc9a77c,
-  monument: 0x9c6b43,
+  maison: PALETTE.maison,
+  immeuble: PALETTE.immeuble,
+  monument: PALETTE.monument,
 };
 
 /** Source des données des bâtiments (`userData.source`), celle du chargement de la zone. */

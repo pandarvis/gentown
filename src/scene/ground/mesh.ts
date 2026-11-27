@@ -3,25 +3,26 @@
  * les objets 3D de gentown :
  * - `userData.category` : catégorie SVG (`'route' | 'eau' | 'vegetation'` ici) ;
  * - `userData.source` : source des données (`'osm'` ici, comme `ZoneSource`) ;
- * - matériau `MeshStandardMaterial` avec `flatShading: true` et la couleur provisoire
- *   de la catégorie (`GROUND_COLORS`, en attendant la palette centralisée).
+ * - matériau `MeshStandardMaterial` avec `flatShading: true` et la couleur de la
+ *   catégorie (`GROUND_COLORS`, tirée de la palette centralisée `src/scene/palette.ts`).
  *
  * Les triangles sont stockés sans index (trois sommets chacun) : chaque facette garde
  * sa propre normale, ce qui donne des facettes planes nettes et un export SVG simple.
  */
 import { BufferGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial } from 'three';
 import type { ScenePoint } from '../../geo/sceneAxes';
+import { PALETTE, PALETTE_KIND_COLORS } from '../palette';
 import type { GroundCategory } from './options';
 
-/** Couleurs provisoires par catégorie (la palette sera centralisée plus tard). */
+/** Couleurs par défaut par catégorie, tirées de la palette centralisée (`src/scene/palette.ts`). */
 export const GROUND_COLORS: Readonly<Record<GroundCategory, number>> = {
-  route: 0x9a948c,
-  eau: 0x4f8fc4,
-  vegetation: 0x78a455,
+  route: PALETTE.route,
+  eau: PALETTE.eau,
+  vegetation: PALETTE.vegetation,
 };
 
-/** Couleur provisoire des troncs d'arbres (catégorie « vegetation »). */
-export const TREE_TRUNK_COLOR = 0x7a5a3c;
+/** Couleur des troncs d'arbres (catégorie « vegetation », sous-type « troncs »), de la palette. */
+export const TREE_TRUNK_COLOR: number = PALETTE_KIND_COLORS.troncs!;
 
 /** Source des données des objets de ce dossier (`userData.source`). */
 export const GROUND_SOURCE = 'osm';
@@ -92,7 +93,7 @@ export class TriangleBuffer {
 /** Direction « vers le haut » de la scène. */
 export const UP: ScenePoint = { x: 0, y: 1, z: 0 };
 
-/** Matériau de la catégorie (couleur provisoire, facettes planes). */
+/** Matériau de la catégorie (couleur de la palette, facettes planes). */
 export function groundMaterial(category: GroundCategory, color: number = GROUND_COLORS[category]): MeshStandardMaterial {
   return new MeshStandardMaterial({ color, flatShading: true });
 }

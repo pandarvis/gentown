@@ -14,7 +14,7 @@ scene.add(terrain);
 
 - Un `Mesh` à facettes planes : géométrie non indexée (trois sommets propres à chaque
   triangle, donc une normale par face), `MeshStandardMaterial` avec `flatShading: true`
-  et la couleur provisoire `TERRAIN_COLOR`.
+  et la couleur `TERRAIN_COLOR` (`PALETTE.relief`, `src/scene/palette.ts`).
 - `userData` : `{ category: 'relief', source: 'relief' }` (convention commune des objets
   3D de gentown ; `source` est la `ZoneSource` des données, voir `SOURCE_ATTRIBUTIONS`).
   Chaque facette de l'export SVG retrouve sa catégorie par son mesh.

@@ -30,7 +30,8 @@ function button(className: string, text: string): HTMLButtonElement {
 /**
  * Panneau de chargement des données de la zone, en haut à droite de la vue 3D :
  * une ligne par source (« Bâtiments… 1 234 trouvés »), le message d'erreur et le bouton
- * « Réessayer » d'une source en échec, et « Recharger les données » (sans le cache).
+ * « Réessayer » d'une source en échec, « Recharger les données » (sans le cache), puis
+ * la construction de la ville 3D (« Construction de la ville… », triangles, ce qui manque).
  *
  * Monte aussi, en bas de la vue, les attributions des données chargées (IGN,
  * OpenStreetMap), obligatoires dès qu'elles sont affichées.
@@ -64,7 +65,13 @@ export function mountZoneLoadPanel(parent: HTMLElement, options: ZoneLoadPanelOp
   reload.title = T.reloadTitle;
   reload.addEventListener('click', () => options.onReload());
 
-  panel.append(title, summary, list, reload);
+  // Construction de la ville 3D, une fois les données arrivées.
+  const cityLine = el('p', 'zone-load__city');
+  cityLine.setAttribute('role', 'status');
+  cityLine.setAttribute('aria-live', 'polite');
+  const cityNotes = el('ul', 'zone-load__city-notes');
+
+  panel.append(title, summary, list, cityLine, cityNotes, reload);
 
   const attributions = el('footer', 'data-attributions');
   attributions.hidden = true;
@@ -72,7 +79,8 @@ export function mountZoneLoadPanel(parent: HTMLElement, options: ZoneLoadPanelOp
   parent.append(panel, attributions);
 
   const renderPanel = (): void => {
-    const view = zoneLoadPanelView(store.get().zoneLoad);
+    const { zoneLoad, city } = store.get();
+    const view = zoneLoadPanelView(zoneLoad, city);
     panel.hidden = !view.visible;
     panel.setAttribute('aria-busy', String(view.busy));
     summary.textContent = view.summary;
@@ -86,6 +94,12 @@ export function mountZoneLoadPanel(parent: HTMLElement, options: ZoneLoadPanelOp
       nodes.retry.hidden = !row.canRetry;
     }
     reload.hidden = !view.canReload;
+    cityLine.hidden = view.city === null;
+    cityLine.textContent = view.city?.text ?? '';
+    cityLine.dataset.kind = view.city?.kind ?? 'info';
+    cityLine.dataset.busy = String(view.city?.busy ?? false);
+    cityNotes.hidden = (view.city?.notes.length ?? 0) === 0;
+    cityNotes.replaceChildren(...(view.city?.notes ?? []).map((note) => el('li', 'zone-load__city-note', note)));
   };
 
   let shown: readonly DataAttribution[] | null = null;
@@ -105,7 +119,7 @@ export function mountZoneLoadPanel(parent: HTMLElement, options: ZoneLoadPanelOp
   };
 
   const unsubscribe = store.subscribe((state, previous) => {
-    if (state.zoneLoad !== previous.zoneLoad) renderPanel();
+    if (state.zoneLoad !== previous.zoneLoad || state.city !== previous.city) renderPanel();
     if (state.zoneData !== previous.zoneData) renderAttributions();
   });
   renderPanel();

@@ -11,7 +11,7 @@
  *   garder la répartition.
  *
  * Meshes fusionnés : « surfaces », « arbres » (feuillage) et « troncs », tous de
- * catégorie `vegetation` (les troncs ont leur propre couleur provisoire).
+ * catégorie `vegetation` (les troncs ont leur propre couleur, `PALETTE_KIND_COLORS.troncs`).
  */
 import { BufferGeometry, ConeGeometry, CylinderGeometry, Group } from 'three';
 import type { OsmTree, OsmVegetation, OsmVegetationArea } from '../../data/osm/types';

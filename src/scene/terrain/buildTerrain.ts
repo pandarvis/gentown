@@ -10,6 +10,7 @@ import { createHeightmap, type Heightmap } from '../../data/terrain';
 import type { ZoneSource } from '../../data/zone/types';
 import type { LocalBBox } from '../../geo/types';
 import { localToScene } from '../../geo/sceneAxes';
+import { PALETTE } from '../palette';
 import { fillNoData, TERRAIN_NO_DATA_ELEVATION } from './fillNoData';
 import { RTIN_MAX_LEVELS, triangulateGrid, type FineGrid } from './rtin';
 
@@ -25,8 +26,8 @@ export const TERRAIN_REFINE_LEVELS = 2;
 /** Écart vertical toléré entre le maillage et le relief avant d'affiner (m). */
 export const TERRAIN_MAX_ERROR_M = 1;
 
-/** Couleur provisoire du relief (la palette sera centralisée plus tard). */
-export const TERRAIN_COLOR = 0xc9b98f;
+/** Couleur du relief, tirée de la palette centralisée (`src/scene/palette.ts`). */
+export const TERRAIN_COLOR = PALETTE.relief;
 
 /** Catégorie des facettes du terrain, pour l'export SVG. */
 export const TERRAIN_CATEGORY = 'relief';

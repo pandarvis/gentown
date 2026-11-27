@@ -13,7 +13,7 @@ scene.add(sol); // groupe « sol » : « vegetation », « eau », « routes »
 
 `buildRoads(roads, relief, options)`, `buildWater(water, relief, options)` et
 `buildVegetation(vegetation, relief, options)` construisent chaque groupe séparément.
-Le branchement dans la vue viendra dans un ticket suivant.
+Assemblés dans la vue par `src/scene/city/`.
 
 ## Convention des objets 3D
 
@@ -24,8 +24,9 @@ Chaque mesh porte :
 - `userData.kind` (« routes », « ponts », « surfaces », « cours-d-eau », « arbres »,
   « troncs ») et `userData.featureCount` (objets OSM fusionnés).
 
-Matériau `MeshStandardMaterial` avec `flatShading: true` ; couleurs provisoires
-`GROUND_COLORS` (une par catégorie) et `TREE_TRUNK_COLOR`, en attendant la palette commune.
+Matériau `MeshStandardMaterial` avec `flatShading: true` ; couleurs
+`GROUND_COLORS` (une par catégorie) et `TREE_TRUNK_COLOR`, tirées de la palette centralisée
+(`src/scene/palette.ts`).
 
 Les coordonnées passent toutes par `localToScene` (`src/geo/sceneAxes.ts`) : `x` est,
 `y` altitude, `z` sud. Altitudes réelles (NGF) par défaut, comme le relief ;

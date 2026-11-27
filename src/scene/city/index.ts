@@ -1,0 +1,41 @@
+/**
+ * Ville 3D low poly d'une zone : terrain, bâtiments, routes, eau et végétation assemblés,
+ * aux couleurs de la palette commune. Point d'entrée : `buildCity`. Voir `README.md`.
+ */
+export {
+  assembleCity,
+  buildCity,
+  buildCityAsync,
+  cityBuildSteps,
+  CITY_NAME,
+  nextFrame,
+  type BuildCityHooks,
+  type CityFailure,
+  type CityGroup,
+  type CityOptions,
+  type CityStep,
+  type CityUserData,
+} from './buildCity';
+export { bindCityView, type BindCityOptions, type CityBinding, type CityDisplay } from './bindCity';
+export type { CityBuildState } from './buildState';
+export {
+  CITY_LAYER_LABELS,
+  DEFAULT_FLAT_ALTITUDE_M,
+  FLAT_RELIEF_STEP_M,
+  flatAltitudeOf,
+  flatRelief,
+  hasRelief,
+  planCity,
+  type CityLayer,
+  type CityPlan,
+  type CityPlanOptions,
+} from './plan';
+export {
+  applyShadowFlags,
+  castsShadow,
+  cityStats,
+  sceneExtent,
+  triangleCount,
+  type CityStats,
+  type SceneExtent,
+} from './stats';
