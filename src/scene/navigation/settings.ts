@@ -66,6 +66,57 @@ export const SKY = {
   returnElevationDeg: 40,
   /** Déplacement au clavier, en fraction de la distance à la cible par seconde. */
   keyPanRate: 0.6,
+  /**
+   * Rotation par quarts de tour (option, désactivée par défaut) : la vue ne tourne plus
+   * librement ; deux boutons du panneau et les flèches ← → la font tourner de 90°, glisser
+   * au clic gauche ne fait plus que l'incliner. Faux : rotation libre à la souris.
+   */
+  quarterTurns: false,
+} as const;
+
+/**
+ * Zoom de la vue du ciel « à la SimCity » (`skyZoom.ts`) : la molette avance par crans,
+ * la caméra glisse en douceur vers la distance visée en gardant fixe le point sous la
+ * souris, et s'incline avec la distance (carte de loin, façades de près).
+ */
+export const SKY_ZOOM = {
+  /** Facteur de distance par cran de molette (1,25 : un cran rapproche de 20 %). */
+  stepFactor: 1.25,
+  /** Défilement d'un cran de molette ordinaire (pixels ; 3 lignes sous Firefox). */
+  pixelsPerNotch: 100,
+  /** Au plus tant de crans par événement (défilement « par page », molettes libres). */
+  maxNotchesPerEvent: 3,
+  /** Pincer sur un pavé tactile (Ctrl + molette) donne de petits écarts : multipliés par ce facteur. */
+  pinchBoost: 10,
+  /**
+   * Constante de temps du glissement (s) : la caméra parcourt 95 % du chemin en 3 × cette
+   * durée, soit ~0,22 s. Amorti exponentiel : un nouveau cran en cours de route repart
+   * sans à-coup.
+   */
+  glideTimeConstantS: 0.075,
+  /** Le point visé reste fixe s'il est à moins de tant de pixels du précédent (pavé tactile). */
+  reanchorPixels: 3,
+  /** Le point visé reste au moins à tant de degrés sous l'horizon pendant l'inclinaison. */
+  horizonMarginDeg: 5,
+  /**
+   * Courbe d'inclinaison : angle de la caméra depuis la verticale selon la distance à la
+   * cible. `farPolarDeg` à `farDistance` m et au-delà (vue presque verticale, comme une
+   * carte), `nearPolarDeg` à `nearDistance` m et en deçà (on voit les façades) ; entre les
+   * deux, une courbe en S (smoothstep) sur le logarithme de la distance : chaque cran
+   * incline à peu près autant, plus doucement aux deux bouts.
+   *
+   * Règle quand l'utilisatrice a incliné elle-même (glisser au clic gauche) ou après
+   * « Recentrer » : son angle est gardé tant qu'elle ne zoome pas. Chaque cran réduit
+   * ensuite l'écart à la courbe de `returnPerNotch` (moitié par cran), sans jamais
+   * redresser la vue en approchant ni l'abaisser en reculant.
+   */
+  tilt: {
+    farDistance: 1500,
+    farPolarDeg: 20,
+    nearDistance: 40,
+    nearPolarDeg: 72,
+    returnPerNotch: 0.5,
+  },
 } as const;
 
 /** Durées des transitions (ms). Nulles si l'utilisatrice préfère réduire les animations. */
@@ -74,4 +125,6 @@ export const TRANSITION = {
   modeMs: 1400,
   /** Retour au cadrage d'ensemble, nord en haut. */
   recenterMs: 900,
+  /** Un quart de tour (option `SKY.quarterTurns`). */
+  quarterTurnMs: 450,
 } as const;

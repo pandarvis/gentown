@@ -41,6 +41,24 @@ describe('panneau de navigation', () => {
     expect(sky).toContain('Recentrer');
   });
 
+  it('zoom : la vue s’incline en s’approchant', () => {
+    const zoom = helpLines('ciel').find((l) => l.action === 'Zoomer');
+    expect(zoom?.how).toContain('vers le point visé');
+    expect(zoom?.how).toContain('s’incline');
+  });
+
+  it('quarts de tour : option désactivée par défaut, boutons en vue du ciel seulement', () => {
+    expect(navigationPanelView(INITIAL_NAVIGATION).showQuarterTurns).toBe(false);
+    expect(navigationPanelView(INITIAL_NAVIGATION, true).showQuarterTurns).toBe(true);
+    expect(navigationPanelView({ ...INITIAL_NAVIGATION, mode: 'pieton', canWalk: true }, true).showQuarterTurns).toBe(false);
+    const free = helpLines('ciel').map((l) => l.action);
+    expect(free).toContain('Tourner, incliner');
+    const quarters = helpLines('ciel', true).map((l) => `${l.action} : ${l.how}`).join('\n');
+    expect(quarters).toContain('quart de tour');
+    expect(quarters).toContain('↺ ↻');
+    expect(quarters).toContain('Incliner la vue');
+  });
+
   it('flèche du nord et libellé', () => {
     expect(compassView(90)).toEqual({ rotation: 'rotate(-90.0deg)', label: 'La vue regarde vers l’est.' });
     expect(compassView(0)).toEqual({ rotation: 'rotate(0.0deg)', label: 'La vue regarde vers le nord.' });

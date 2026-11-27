@@ -25,9 +25,9 @@ dans `localStorage`).
 
 | | Vue du ciel | Vue piéton |
 |---|---|---|
-| Tourner | glisser clic gauche ; flèches ← → | flèches ← → ; glisser la souris |
+| Tourner, incliner | glisser clic gauche ; flèches ← → | flèches ← → ; glisser la souris |
 | Se déplacer | glisser clic droit (ou Maj + clic gauche) ; Z Q S D / W A S D, flèches ↑ ↓ | ↑ ↓ ou Z S (W S) ; pas de côté Q D (A D) |
-| Zoomer / regarder | molette, vers le point visé | glisser vers le haut ou le bas |
+| Zoomer / regarder | molette, vers le point visé (la vue s'incline en s'approchant) | glisser vers le haut ou le bas |
 | Plus vite | Maj | Maj, ou « Plus vite » |
 | Changer de vue | double-clic au sol, ou « Vue piéton » (centre de l'écran) | Échap, ou « Vue du ciel » ; double-clic au sol : y aller |
 | Nord | clic sur la flèche du nord : regarder vers le nord | idem |
@@ -46,13 +46,57 @@ dans `localStorage`).
 OrbitControls, réglés dans `createViewer` puis bornés à chaque image :
 
 - glisser déplace la ville à plat (`screenSpacePanning = false`) ; la molette zoome vers le
-  point visé (`zoomToCursor`) ;
+  point visé, « à la SimCity » (voir ci-dessous) ;
 - zoom entre `minDistance` (8 m) et `maxDistance` (4 × la distance du cadrage d'ensemble) ;
 - angle à 84° de la verticale au plus (`SKY.maxPolarDeg`) ;
 - **cible gardée dans la zone** (et entre le plus bas et le plus haut de la ville) : la
   caméra suit du même déplacement, la vue ne tourne pas (`constrainSky`) ;
 - **caméra au moins 4 m au-dessus du sol** (relief et tabliers) ;
 - « Recentrer » revient au cadrage d'ensemble (`frameExtent`, nord en haut) en 0,9 s.
+
+### Zoom « à la SimCity » (`skyZoom.ts`, réglages `SKY_ZOOM`)
+
+La molette d'OrbitControls est remplacée (événement `wheel` écouté en capture sur la
+fenêtre, dans `controller.ts`) ; le pincement à deux doigts d'un écran tactile reste celui
+d'OrbitControls (sans la courbe d'inclinaison).
+
+- **Crans** : chaque cran de molette multiplie la distance visée par 1,25 (`stepFactor`) ;
+  un cran = 100 px de défilement, ou 3 lignes (Firefox). Pavé tactile et molettes fines
+  donnent des fractions de cran ; pincer sur un pavé tactile (Ctrl + molette) est
+  amplifié (× 10). Au plus 3 crans par événement.
+- **Glissement amorti** : la caméra rejoint la distance visée par un amorti exponentiel
+  (constante de temps 0,075 s : 95 % du chemin en ~0,22 s), sur le logarithme de la
+  distance. Un cran de plus en cours de route repart de la distance *visée* : les crans
+  s'additionnent, sans à-coup ni tremblement.
+- **Point fixe sous la souris** : le point de la ville sous la souris (lancer de rayon, ou
+  plan de la cible) reste au même pixel : caméra et cible se rapprochent de lui dans le
+  même rapport (homothétie), la caméra restant sur le rayon de ce pixel même quand
+  l'inclinaison change (`anchoredSkyPose`). Tant que la souris ne bouge pas de plus de
+  3 px, le même point est gardé (pas de nouveau lancer de rayon à chaque événement du
+  pavé tactile). Hors de la ville et au-dessus de l'horizon : zoom vers le centre.
+- **Inclinaison liée au zoom** : angle depuis la verticale de 20° à 1 500 m et au-delà
+  (comme une carte) à 72° à 40 m et en deçà (on voit les façades), courbe en S sur le
+  logarithme de la distance (`SKY_ZOOM.tilt`, `tiltPolarDeg`). Le point visé reste au
+  moins 5° sous l'horizon.
+- **Règle quand l'utilisatrice incline elle-même** (glisser au clic gauche), ou après
+  « Recentrer » (48° de la verticale) : son angle est gardé tant qu'elle ne zoome pas.
+  Ensuite, chaque cran divise par deux l'écart à la courbe ; et le zoom ne redresse jamais
+  la vue en approchant, ne l'abaisse jamais en reculant. Depuis la vue d'ensemble, la vue
+  reste donc à 48° jusqu'à ~230 m, puis s'abaisse vers les façades ; en reculant, elle
+  rejoint la courbe et redevient une carte.
+- **Glisser, se déplacer au clavier, changer de vue, « Recentrer »** arrêtent le zoom en
+  cours. **Sans animation** si le système demande de réduire les animations
+  (`prefers-reduced-motion`) : chaque cran est appliqué tout de suite.
+- Les bornes restent celles d'avant : distances `minDistance` / `maxDistance`, 84° au
+  plus, cible dans la zone, caméra 4 m au-dessus du sol (`constrainSky`, après le zoom).
+
+### Quarts de tour (option, désactivée)
+
+`SKY.quarterTurns` (ou l'option `quarterTurns` de `createNavigation`) : faux par défaut,
+la rotation reste libre à la souris. Vrai : deux boutons ↺ ↻ apparaissent dans le
+panneau (vue du ciel), les flèches ← → tournent d'un quart de tour (0,45 s, deux appuis
+rapprochés : un demi-tour), et glisser au clic gauche n'incline plus que la vue (l'azimut
+est tenu).
 
 ## Vue piéton (`pedestrian.ts`, `walkSurface.ts`)
 
@@ -104,6 +148,7 @@ le changement est immédiat.
 - `polygonIndex.ts` : index spatial et tests point / disque dans un polygone.
 - `pedestrian.ts` : piéton (se poser, regarder, marcher).
 - `sky.ts` : limites de la vue du ciel, retour au-dessus du piéton, déplacement au clavier.
+- `skyZoom.ts` : zoom de la vue du ciel (crans, glissement, inclinaison, point fixe), quarts de tour.
 - `transition.ts` : poses, interpolation, durées.
 - `compass.ts` : cap de la vue et flèche du nord.
 - `controller.ts` : branchement sur la caméra, OrbitControls, clavier et souris (seul
@@ -126,3 +171,20 @@ Zone 2.1364, 43.924 → 2.1488, 43.933 : 2 105 bâtiments, 4 surfaces d'eau, 7 p
 - Marche droit sur une façade : arrêt à 0,35 m du mur, jamais à l'intérieur.
 - Vue du ciel : cible arrêtée au bord de la zone, zoom arrière borné, caméra toujours au-dessus
   du sol ; `prefers-reduced-motion: reduce` : changements de vue immédiats.
+
+### Zoom « à la SimCity » (27/11/2026, Chromium, `npm run dev`, même zone)
+
+- Molette (16 crans, souris fixe sur le parvis de la cathédrale Sainte-Cécile) : distance
+  1 094 → 31 m, × 0,8 par cran ; inclinaison 48° (vue d'ensemble) gardée jusqu'à 287 m,
+  puis 50° à 230 m, 61° à 118 m, 70° à 60 m, 72° à 39 m ; le point visé n'a pas bougé de
+  plus de 6 px à l'écran.
+- En reculant (20 crans) : 72° à 38 m, 61° à 117 m, 38° à 358 m, 21° à 1 092 m, 20° au-delà :
+  la ville redevient une carte.
+- Pavé tactile simulé (60 petits défilements de 4 à 6 px) : la distance ne fait que
+  décroître, au plus 0,4 % d'une image à l'autre.
+- Vue redressée à la main (0°) puis un cran : 28°, puis 45°, 55°, 62° (retour à la courbe) ;
+  vue abaissée à la main (84°) : gardée en approchant.
+- `prefers-reduced-motion: reduce` : le cran est appliqué dans l'événement même. Vue
+  piéton : la molette ne bouge rien.
+- Option quarts de tour activée pour l'essai : ↻ (20° → −70°, animé), ← (retour), ← ←
+  (demi-tour) ; glisser en biais ne change que l'inclinaison.

@@ -14,8 +14,26 @@ export {
   type PedestrianState,
 } from './pedestrian';
 export { createPolygonIndex, discHitsPolygon, pointInPolygon, type PolygonIndex, type WalkPolygon } from './polygonIndex';
-export { INITIAL_NAVIGATION, SKY, TRANSITION, WALK, type NavigationMode, type NavigationState } from './settings';
+export { INITIAL_NAVIGATION, SKY, SKY_ZOOM, TRANSITION, WALK, type NavigationMode, type NavigationState } from './settings';
 export { constrainSky, sceneBoundsOf, skyPanDelta, skyPoseOver, type SceneBounds, type SkyLimits } from './sky';
+export {
+  anchoredSkyPose,
+  cursorRay,
+  glideStep,
+  maxPolarForCursor,
+  orbitAngles,
+  orbitOffset,
+  quarterTurnGoal,
+  tiltAfterZoom,
+  tiltPolarDeg,
+  wheelNotches,
+  zoomGoalDistance,
+  type AnchoredZoom,
+  type ScreenPoint,
+  type TiltCurve,
+  type TurnDirection,
+  type ZoomPose,
+} from './skyZoom';
 export {
   advanceTransition,
   easeInOutCubic,
