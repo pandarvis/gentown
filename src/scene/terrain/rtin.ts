@@ -39,8 +39,16 @@ type Visit = (ax: number, ay: number, bx: number, by: number, cx: number, cy: nu
  *   `0` donne le maillage régulier de la grille.
  * @param maxError écart toléré (m) entre le maillage et la grille fine ; `Infinity` : jamais
  *   d'affinage.
+ * @param forced nœuds marqués (`1`) autour desquels le maillage descend jusqu'au pas fin
+ *   quel que soit le relief (contours de l'eau, voir `water.ts`) ; sans effet si
+ *   `maxError` vaut `Infinity`.
  */
-export function triangulateGrid(grid: FineGrid, levels: number, maxError: number): Uint32Array {
+export function triangulateGrid(
+  grid: FineGrid,
+  levels: number,
+  maxError: number,
+  forced?: Uint8Array,
+): Uint32Array {
   const { columns, rows, heights } = grid;
   if (!Number.isInteger(levels) || levels < 0 || levels > RTIN_MAX_LEVELS) {
     throw new RangeError(`Niveaux d'affinage invalides : ${levels} (de 0 à ${RTIN_MAX_LEVELS}).`);
@@ -56,6 +64,9 @@ export function triangulateGrid(grid: FineGrid, levels: number, maxError: number
   }
   if (heights.length !== columns * rows) {
     throw new RangeError(`Grille fine : ${heights.length} valeurs pour ${columns} × ${rows} nœuds.`);
+  }
+  if (forced && forced.length !== columns * rows) {
+    throw new RangeError(`Nœuds forcés : ${forced.length} valeurs pour ${columns} × ${rows} nœuds.`);
   }
 
   // Profondeur 0 : les deux moitiés d'une cellule (hypoténuse = diagonale de la cellule).
@@ -87,6 +98,9 @@ export function triangulateGrid(grid: FineGrid, levels: number, maxError: number
    * d'angle droit le milieu m de a–b : (a, c, m) et (c, b, m).
    */
   const errors = new Float32Array(columns * rows);
+  // Un nœud forcé a une erreur infinie : tout triangle dont il est le milieu d'hypoténuse
+  // est coupé, avec ses ancêtres et ses voisins (propagation ci-dessous : pas de fissure).
+  if (forced) for (let i = 0; i < forced.length; i++) if (forced[i]) errors[i] = Infinity;
   const index = (x: number, y: number): number => y * columns + x;
 
   // 1. Erreurs, des plus petits triangles aux plus grands, sur toute la grille par niveau.

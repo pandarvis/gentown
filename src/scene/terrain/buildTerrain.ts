@@ -13,6 +13,13 @@ import { localToScene } from '../../geo/sceneAxes';
 import { PALETTE } from '../palette';
 import { fillNoData, TERRAIN_NO_DATA_ELEVATION } from './fillNoData';
 import { RTIN_MAX_LEVELS, triangulateGrid, type FineGrid } from './rtin';
+import {
+  carveContourTriangles,
+  carveInsideNodes,
+  contourNodes,
+  TERRAIN_WATER_DEPTH_M,
+  type TerrainWaterSurface,
+} from './water';
 
 /** Distance visée entre deux sommets du maillage de base (m). */
 export const TERRAIN_MESH_STEP_M = 20;
@@ -51,6 +58,19 @@ export interface TerrainMeshOptions {
   readonly bounds?: LocalBBox;
   /** Altitude du terrain si aucun nœud du relief n'a de donnée (m). Défaut : 0. */
   readonly noDataElevation?: number;
+  /**
+   * Surfaces d'eau sous lesquelles creuser le terrain (voir `water.ts`) : leur plan d'eau
+   * vient de `waterPlanes` (`src/scene/ground/water.ts`), la règle partagée avec l'eau
+   * dessinée. Défaut : aucune.
+   */
+  readonly water?: readonly TerrainWaterSurface[];
+  /** Profondeur du terrain sous le plan d'eau (m). Défaut : `TERRAIN_WATER_DEPTH_M`. */
+  readonly waterDepth?: number;
+  /**
+   * Vrai : le maillage descend jusqu'au pas fin le long des contours d'eau (berges plus
+   * fines ; sur le centre d'Albi, environ +4 000 triangles). Défaut : vrai.
+   */
+  readonly refineAlongWater?: boolean;
 }
 
 /** Ce que porte `userData` de chaque objet 3D de gentown. */
@@ -81,7 +101,9 @@ function withoutNoData(heightmap: Heightmap, fallback: number): Heightmap {
  * Le maillage de base a un sommet tous les `step` mètres environ (le pas est ajusté pour
  * tomber juste sur l'emprise) ; il s'affine là où la pente change (voir `rtin.ts`).
  * Chaque sommet est exactement à l'altitude `heightAt(x, y)` du relief (comblé), multipliée
- * par `verticalExaggeration`.
+ * par `verticalExaggeration`, sauf sous les surfaces d'eau données (`water`) : le terrain y
+ * passe `waterDepth` sous le plan d'eau, et le maillage descend au pas fin le long de leurs
+ * contours (voir `water.ts`).
  */
 export function buildTerrain(heightmap: Heightmap, options: TerrainMeshOptions = {}): TerrainMesh {
   const step = options.step ?? TERRAIN_MESH_STEP_M;
@@ -98,6 +120,12 @@ export function buildTerrain(heightmap: Heightmap, options: TerrainMeshOptions =
   }
   if (!Number.isFinite(fallback)) {
     throw new RangeError(`Altitude par défaut invalide : ${fallback}.`);
+  }
+  const water = (options.water ?? []).filter((w) => Number.isFinite(w.level));
+  const waterDepth = options.waterDepth ?? TERRAIN_WATER_DEPTH_M;
+  const refineAlongWater = options.refineAlongWater ?? true;
+  if (!(waterDepth >= 0) || !Number.isFinite(waterDepth)) {
+    throw new RangeError(`Profondeur sous l'eau invalide : ${waterDepth}.`);
   }
   const width = area.maxX - area.minX;
   const height = area.maxY - area.minY;
@@ -120,18 +148,39 @@ export function buildTerrain(heightmap: Heightmap, options: TerrainMeshOptions =
     for (let c = 0; c < columns; c++) heights[r * columns + c] = relief.heightAt(xs[c]!, ys[r]!);
   }
   const grid: FineGrid = { columns, rows, heights };
-  const triangles = triangulateGrid(grid, levels, maxError);
+  let triangles: Uint32Array;
+  // Morceaux des triangles découpés le long des contours d'eau : x, y, altitude par sommet.
+  let pieces: ArrayLike<number> = [];
+  if (water.length === 0) {
+    triangles = triangulateGrid(grid, levels, maxError);
+  } else {
+    // Terrain creusé sous l'eau, maillage affiné et découpé le long des contours (voir `water.ts`).
+    const layout = { xs, ys };
+    carveInsideNodes(heights, layout, water, waterDepth);
+    const carved = carveContourTriangles(
+      heights,
+      layout,
+      triangulateGrid(grid, levels, maxError, refineAlongWater ? contourNodes(layout, water) : undefined),
+      water,
+      waterDepth,
+    );
+    triangles = carved.triangles;
+    pieces = carved.pieces;
+  }
 
   // Géométrie non indexée : trois sommets propres à chaque triangle, donc une normale par face.
-  const positions = new Float32Array(triangles.length * 3);
-  triangles.forEach((node, k) => {
-    const c = node % columns;
-    const r = (node - c) / columns;
-    const p = localToScene({ x: xs[c]!, y: ys[r]! }, heights[node]! * exaggeration);
+  const positions = new Float32Array(triangles.length * 3 + pieces.length);
+  const put = (k: number, x: number, y: number, h: number): void => {
+    const p = localToScene({ x, y }, h * exaggeration);
     positions[3 * k] = p.x;
     positions[3 * k + 1] = p.y;
     positions[3 * k + 2] = p.z;
+  };
+  triangles.forEach((node, k) => {
+    const c = node % columns;
+    put(k, xs[c]!, ys[(node - c) / columns]!, heights[node]!);
   });
+  for (let i = 0; i < pieces.length; i += 3) put(triangles.length + i / 3, pieces[i]!, pieces[i + 1]!, pieces[i + 2]!);
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(positions, 3));
   geometry.computeVertexNormals();

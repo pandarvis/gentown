@@ -14,3 +14,4 @@ export {
 } from './buildTerrain';
 export { fillNoData, TERRAIN_NO_DATA_ELEVATION } from './fillNoData';
 export { RTIN_MAX_LEVELS, triangulateGrid, type FineGrid } from './rtin';
+export { TERRAIN_WATER_DEPTH_M, type TerrainWaterSurface } from './water';

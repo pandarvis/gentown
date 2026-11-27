@@ -32,6 +32,16 @@ Fonctions pures : ni DOM ni WebGL, elles tournent dans Node (tests).
 - une construction dépassée (zone changée entre-temps) est annulée et libérée ;
 - l'avancement est dans `appState.city` (`CityBuildState`).
 
+## Terrain et eau
+
+Le terrain est creusé sous les surfaces d'eau (`terrainWater`) : les plans d'eau viennent
+de `waterPlanes` (`src/scene/ground/`) avec les réglages `ground`, donc les mêmes que ceux
+de l'eau dessinée, et sont passés à `buildTerrain` (option `water`, voir
+`src/scene/terrain/README.md`). Le terrain passe 0,5 m sous le plan d'eau, le maillage est
+découpé le long des contours : sur le centre d'Albi, plus aucune tache de terrain dans le
+Tarn (15 % de sa surface avant). Pas de creusement sur le sol plat, ni sans OSM ;
+`terrain: { water: [] }` le désactive.
+
 ## Échec partiel (`planCity`)
 
 | Source absente | Ce qui s'affiche |

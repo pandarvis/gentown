@@ -9,9 +9,9 @@ import type { Heightmap } from '../../data/terrain';
 import type { ZoneData } from '../../data/zone/types';
 import { buildBuildings, type BuildBuildingsOptions } from '../buildings';
 import { disposeObject } from '../dispose';
-import { buildGround, type GroundOptions } from '../ground';
+import { buildGround, waterPlanes, type GroundOptions } from '../ground';
 import { applyPalette, type Palette } from '../palette';
-import { buildTerrain, type TerrainMeshOptions } from '../terrain';
+import { buildTerrain, type TerrainMeshOptions, type TerrainWaterSurface } from '../terrain';
 import { CITY_LAYER_LABELS, FLAT_RELIEF_STEP_M, flatRelief, planCity, type CityLayer, type CityPlan } from './plan';
 import { applyShadowFlags, cityStats, sceneExtent, type CityStats, type SceneExtent } from './stats';
 
@@ -65,6 +65,25 @@ function reliefOf(zoneData: ZoneData, plan: CityPlan): Heightmap {
   return plan.terrain === 'relief' ? zoneData.terrain! : flatRelief(plan.bounds, plan.flatAltitude!);
 }
 
+/**
+ * Surfaces d'eau sous lesquelles creuser le terrain : les plans d'eau de `waterPlanes`,
+ * calculés avec les réglages du sol (`options.ground`), donc identiques à ceux de l'eau
+ * dessinée. Sans OSM, ou si le calcul échoue (la couche du sol signalera l'erreur), le
+ * terrain n'est pas creusé.
+ */
+export function terrainWater(zoneData: ZoneData, relief: Heightmap, options: CityOptions = {}): TerrainWaterSurface[] {
+  if (!zoneData.osm) return [];
+  try {
+    return waterPlanes(zoneData.osm.water, relief, options.ground).map((p) => ({
+      polygon: p.polygon,
+      level: p.altitude,
+    }));
+  } catch (cause) {
+    console.error('Construction de la ville : terrain non creusé sous l’eau.', cause);
+    return [];
+  }
+}
+
 /** Étapes de construction de la ville, selon les sources présentes (voir `planCity`). */
 export function cityBuildSteps(
   zoneData: ZoneData,
@@ -79,8 +98,9 @@ export function cityBuildSteps(
     terrain: () =>
       buildTerrain(getRelief(), {
         bounds: plan.bounds,
-        // Sol plat : un maillage régulier et lâche suffit.
-        ...(flat ? { step: FLAT_RELIEF_STEP_M, refineLevels: 0 } : {}),
+        // Sol plat : un maillage régulier et lâche suffit, et l'eau (posée dessus) ne
+        // peut pas être percée. Relief réel : terrain creusé sous l'eau.
+        ...(flat ? { step: FLAT_RELIEF_STEP_M, refineLevels: 0 } : { water: terrainWater(zoneData, getRelief(), options) }),
         ...options.terrain,
       }),
     // Sol plat : chaque bâtiment est posé dessus, même si son altitude IGN en diffère.

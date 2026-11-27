@@ -15,9 +15,12 @@
  *    `minimum + maxWaterRise`.
  * 3. On ajoute la surélévation `offsets.eau`.
  *
- * Au-delà de `maxWaterRise` (un barrage, une chaussée qui fait une chute), le relief
- * peut encore percer : le niveau de chaque surface est publié dans
- * `group.userData.waterLevels` pour que le terrain puisse être abaissé sous l'eau.
+ * Ce plan d'eau (`waterPlanes`) est la seule règle d'altitude de l'eau : le terrain est
+ * creusé dessous avec les mêmes plans (`buildTerrain`, option `water`, branché dans
+ * `src/scene/city/`). Car au-delà de `maxWaterRise`, le relief RGE ALTI dépasse : sur le
+ * Tarn à Albi, une chaussée en diagonale (139 à 141 m pour un plan d'eau à 138,8 m), des
+ * piles de pont, et les berges sur lesquelles le contour OSM déborde. Le niveau de chaque
+ * surface dessinée reste publié dans `group.userData.waterLevels`.
  *
  * ## Cours d'eau linéaires
  *
@@ -85,17 +88,53 @@ export function lineCoveredByAreas(line: readonly LocalPoint[], areas: readonly 
   return covered * 2 > line.length;
 }
 
-function addWaterArea(area: OsmWaterArea, sampler: GroundSampler, out: TriangleBuffer): WaterLevel | null {
+/**
+ * Plan d'eau d'une surface : la règle unique, partagée par l'eau dessinée (`buildWater`)
+ * et par le terrain creusé dessous (`buildTerrain`, option `water`, voir `src/scene/city/`).
+ */
+export interface WaterPlane {
+  readonly osmId: string;
+  /** Contour simplifié, exactement celui de la surface dessinée. */
+  readonly polygon: LocalPolygon;
+  /** Altitude de scène du plan d'eau, sans la surélévation `offsets.eau` (m). */
+  readonly level: number;
+  /** Minimum du relief sur la surface (m, altitude de scène). */
+  readonly minimum: number;
+  /** Altitude du plan d'eau dans le repère du relief (m, NGF) : `level + baseAltitude`. */
+  readonly altitude: number;
+}
+
+function planeOf(area: OsmWaterArea, sampler: GroundSampler): WaterPlane | null {
   const polygon = simplifyPolygon(area.polygon, sampler.options.simplifyTolerance);
   if (!polygon) return null;
-  const { level: base, minimum } = waterLevelOf(polygon, sampler);
-  const level = base + sampler.options.offsets.eau;
+  const { level, minimum } = waterLevelOf(polygon, sampler);
+  return { osmId: area.osmId, polygon, level, minimum, altitude: level + sampler.options.baseAltitude };
+}
+
+/**
+ * Plans d'eau des surfaces d'eau (`shape: 'surface'`), selon la règle de l'en-tête.
+ * Mêmes entrées que `buildWater` : mêmes plans, au millimètre près.
+ */
+export function waterPlanes(
+  water: readonly OsmWater[],
+  relief: GroundRelief | null,
+  options: GroundOptions = {},
+): WaterPlane[] {
+  const sampler = createGroundSampler(relief, resolveGroundOptions(relief, options));
+  return water
+    .filter((w): w is OsmWaterArea => w.shape === 'surface')
+    .map((area) => planeOf(area, sampler))
+    .filter((plane): plane is WaterPlane => plane !== null);
+}
+
+function addWaterArea(plane: WaterPlane, offset: number, out: TriangleBuffer): WaterLevel | null {
+  const level = plane.level + offset;
   const before = out.triangleCount;
-  for (const [a, b, c] of triangulatePolygon(polygon)) {
+  for (const [a, b, c] of triangulatePolygon(plane.polygon)) {
     out.add(localToScene(a, level), localToScene(b, level), localToScene(c, level));
   }
   if (out.triangleCount === before) return null;
-  return { osmId: area.osmId, level, minimum };
+  return { osmId: plane.osmId, level, minimum: plane.minimum };
 }
 
 function addWaterLine(line: readonly LocalPoint[], width: number, sampler: GroundSampler, out: TriangleBuffer): void {
@@ -133,8 +172,8 @@ export function buildWater(
 
   const surfaces = new TriangleBuffer();
   const waterLevels: WaterLevel[] = [];
-  for (const area of areas) {
-    const level = addWaterArea(area, sampler, surfaces);
+  for (const plane of waterPlanes(areas, relief, options)) {
+    const level = addWaterArea(plane, resolved.offsets.eau, surfaces);
     if (level) waterLevels.push(level);
   }
 

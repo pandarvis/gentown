@@ -5,7 +5,7 @@
  */
 export { buildGround } from './buildGround';
 export { buildRoads, type RoadsStats } from './roads';
-export { buildWater, waterLevelOf, type WaterLevel } from './water';
+export { buildWater, waterLevelOf, waterPlanes, type WaterLevel, type WaterPlane } from './water';
 export { buildVegetation, DEFAULT_TREE_HEIGHT, TREE_HEIGHT_RANGE } from './vegetation';
 export { GROUND_COLORS, GROUND_SOURCE, TREE_TRUNK_COLOR, type GroundMeshUserData } from './mesh';
 export {
