@@ -9,8 +9,8 @@ import { loadBuildings } from './data/buildings';
 const { buildings, frame, stats } = await loadBuildings(zone, { signal, onProgress });
 ```
 
-Module pur (ni DOM, ni three.js). Pas encore branché dans l'interface : le cache et le
-chargement global de la zone viendront dans un ticket suivant.
+Module pur (ni DOM, ni three.js). Dans l'application, il est appelé par le chargement de
+la zone (`src/data/zone/`), qui gère aussi le cache local.
 
 ## Fichiers
 

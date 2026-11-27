@@ -43,6 +43,23 @@ et une zone proposée de 1 km × 1 km au centre (cadre orange).
 Fonds de carte (bouton en haut à droite), gratuits et sans clé : Plan IGN et photos aériennes
 de la Géoplateforme de l'IGN (<https://data.geopf.fr/wmts>), ou OpenStreetMap.
 
+### Chargement des données de la zone
+
+Dès qu'une zone est validée, gentown charge en parallèle ses trois sources de données,
+gratuites et sans clé : bâtiments (BD TOPO de l'IGN), routes, eau et végétation
+(OpenStreetMap, API Overpass) et relief (RGE ALTI de l'IGN). Un panneau, en haut à droite,
+montre l'avancement de chaque source (« Bâtiments… 2 105 trouvés », « Relief… terminé »).
+
+- Si une source échoue, les autres restent utilisables : le panneau affiche le message
+  d'erreur et un bouton « Réessayer » qui relance seulement cette source.
+- Les données sont gardées 30 jours dans le cache local du navigateur (IndexedDB) :
+  revalider une zone déjà vue est instantané, sans rien demander aux services.
+  « Recharger les données » ignore le cache et redemande tout.
+- Les sources des données (IGN, OpenStreetMap) sont rappelées en bas à droite de la vue.
+- Choisir une autre zone ou une autre commune annule le chargement en cours.
+
+Détails et mesures : `src/data/zone/README.md`.
+
 ## Tester et construire
 
 ```sh
@@ -56,9 +73,12 @@ Mayhem vérifie chaque travail avec `npm ci`, `npm test` et `npm run build` (voi
 ## Organisation du code
 
 - `src/scene/` : rendu 3D (scène, caméra, vue three.js).
-- `src/geo/` : géographie (géocodage, coordonnées, données IGN et OSM).
+- `src/geo/` : géographie (géocodage, coordonnées, choix de la zone).
+- `src/data/` : données de la zone : bâtiments (`buildings/`), OpenStreetMap (`osm/`),
+  relief (`terrain/`), et leur chargement commun avec cache et progression (`zone/`).
 - `src/ui/` : interface (styles, messages, recherche de commune, carte 2D du choix de la zone).
-- `src/state.ts` : état de l'application (commune choisie, zone validée), observable par abonnement.
+- `src/state.ts` : état de l'application (commune choisie, zone validée, données de la zone
+  et avancement de leur chargement), observable par abonnement.
 - `src/main.ts` : point d'entrée de la page.
 
 Les tests sont à côté du code, en `*.test.ts`.

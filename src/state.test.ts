@@ -23,11 +23,11 @@ describe('createStore', () => {
 
     expect(store.get().commune).toBe(albi);
     expect(listener).toHaveBeenCalledOnce();
-    expect(listener).toHaveBeenCalledWith({ commune: albi, zone: null }, { commune: null, zone: null });
+    expect(listener).toHaveBeenCalledWith({ ...INITIAL_STATE, commune: albi }, INITIAL_STATE);
   });
 
   it("ne prévient personne quand rien ne change, ni après désabonnement", () => {
-    const store = createStore<AppState>({ commune: albi, zone: null });
+    const store = createStore<AppState>({ ...INITIAL_STATE, commune: albi });
     const listener = vi.fn();
     const unsubscribe = store.subscribe(listener);
 
@@ -61,7 +61,7 @@ const castres: Commune = { ...albi, nom: 'Castres', codeInsee: '81065', codesPos
 
 describe('selectCommune / selectZone', () => {
   it("part sans commune ni zone", () => {
-    expect(INITIAL_STATE).toEqual({ commune: null, zone: null });
+    expect(INITIAL_STATE).toEqual({ commune: null, zone: null, zoneData: null, zoneLoad: null });
   });
 
   it('enregistre la zone validée (copie de l’emprise)', () => {
@@ -73,24 +73,24 @@ describe('selectCommune / selectZone', () => {
   });
 
   it('efface la zone quand une autre commune est choisie, en une seule notification', () => {
-    const store = createStore<AppState>({ commune: albi, zone: vieilAlbi });
+    const store = createStore<AppState>({ ...INITIAL_STATE, commune: albi, zone: vieilAlbi });
     const listener = vi.fn();
     store.subscribe(listener);
 
     selectCommune(store, castres);
 
-    expect(store.get()).toEqual({ commune: castres, zone: null });
+    expect(store.get()).toEqual({ ...INITIAL_STATE, commune: castres });
     expect(listener).toHaveBeenCalledOnce();
   });
 
   it('efface la zone quand la commune est effacée', () => {
-    const store = createStore<AppState>({ commune: albi, zone: vieilAlbi });
+    const store = createStore<AppState>({ ...INITIAL_STATE, commune: albi, zone: vieilAlbi });
     selectCommune(store, null);
-    expect(store.get()).toEqual({ commune: null, zone: null });
+    expect(store.get()).toEqual(INITIAL_STATE);
   });
 
   it('garde la zone quand la même commune est choisie de nouveau', () => {
-    const store = createStore<AppState>({ commune: albi, zone: vieilAlbi });
+    const store = createStore<AppState>({ ...INITIAL_STATE, commune: albi, zone: vieilAlbi });
     const albiAvecContour: Commune = { ...albi, contour: { type: 'Polygon', coordinates: [[[2.1, 43.9], [2.2, 43.9], [2.2, 44], [2.1, 43.9]]] } };
     selectCommune(store, albiAvecContour);
     expect(store.get().commune).toBe(albiAvecContour);
