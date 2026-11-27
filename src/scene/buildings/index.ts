@@ -11,6 +11,7 @@ export {
   type BuildingMeshUserData,
   type BuildingsGroupUserData,
 } from './buildBuildings';
+export { clipFootprint, clipPolygonToBox, type ClippedFootprint } from './clip';
 export { buildingIdAtFace, buildingIndexAtFace, buildingTriangles, isBuildingMesh } from './faces';
 export { buildingGround, terrainMinUnder, type BuildingGround, type GroundSource } from './ground';
 export { flatRoof, triangulatePolygon } from './roof';
