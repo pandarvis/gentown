@@ -1,10 +1,11 @@
-import { MathUtils, PCFShadowMap, WebGLRenderer, type Object3D, type PerspectiveCamera } from 'three';
+import { MathUtils, OrthographicCamera, PCFShadowMap, Vector3, WebGLRenderer, type Camera, type Object3D, type PerspectiveCamera } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { CityUserData } from './city/buildCity';
 import type { SceneExtent } from './city/stats';
 import { applyFraming, CAMERA_DEFAULTS, computeAspect, createCamera, resizeCamera } from './camera';
 import { clearCity, createScene, showCity, type CityScene } from './createScene';
 import { frameExtent, type CameraFraming } from './framing';
+import { FRAMING_LAYOUT, orthoHalfHeight, type Projection, type ViewSnapshot, type Viewport } from './exportFrame';
 import { createNavigation, SKY, type NavigationController } from './navigation';
 
 export interface ViewerOptions {
@@ -43,6 +44,25 @@ export interface Viewer {
   clearCity(): void;
   /** Recadre la caméra sur la ville affichée (vue d'ensemble), sans animation. */
   frameCity(): void;
+  /**
+   * Projection de l'image : perspective (la caméra de navigation) ou orthographique,
+   * déduite d'elle à vue équivalente (même position, même regard, même taille au point
+   * visé). La navigation continue de déplacer la caméra perspective.
+   */
+  setProjection(projection: Projection): void;
+  projection(): Projection;
+  /** Caméra de la dernière image (perspective ou orthographique). */
+  renderCamera(): Camera;
+  /**
+   * Instantané de la caméra de navigation, avec la distance du point visé au centre.
+   * `fresh` (par défaut) : en vue piéton, nouveau lancer de rayon au centre de l'écran ;
+   * sinon, la distance mesurée il y a moins d'une demi-seconde peut servir.
+   */
+  viewSnapshot(fresh?: boolean): ViewSnapshot;
+  /** Taille de la vue (pixels CSS). */
+  viewport(): Viewport;
+  /** Boîte englobante de la ville affichée (scène), `null` sans ville. */
+  cityExtent(): SceneExtent | null;
   /** Fluidité et charge de la dernière seconde. */
   renderInfo(): RenderInfo;
   dispose(): void;
@@ -86,12 +106,67 @@ export function createViewer(container: HTMLElement, options: ViewerOptions = {}
   let extent: SceneExtent | null = null;
   let framing: CameraFraming | null = null;
 
+  // Vue orthographique (mode « Cadrer ») : recopiée de la caméra perspective à chaque image.
+  const ortho = new OrthographicCamera(-1, 1, 1, -1, CAMERA_DEFAULTS.near, CAMERA_DEFAULTS.far);
+  let projection: Projection = 'perspective';
+  let shown: Camera = camera;
+
   const navigation = createNavigation({
     camera,
     controls,
     element: renderer.domElement,
     pickTargets: () => (city.city ? [city.city] : [city.ground]),
+    pickCamera: () => shown,
   });
+
+  // Distance du point visé au centre de l'écran. Vue du ciel : la cible des contrôles.
+  // Vue piéton et transitions : lancer de rayon au centre, au plus deux fois par seconde
+  // (gardé entre deux), sinon une distance par défaut.
+  let aimed: { distance: number; at: number } = { distance: FRAMING_LAYOUT.pedestrianReferenceDistance, at: -Infinity };
+  const referenceDistance = (fresh: boolean): number => {
+    const nav = navigation.state();
+    if (nav.mode === 'ciel' && !nav.transition) return Math.max(1e-3, camera.position.distanceTo(controls.target));
+    const now = performance.now();
+    if (fresh || now - aimed.at > 500) {
+      aimed = { distance: navigation.centerDistance() ?? FRAMING_LAYOUT.pedestrianReferenceDistance, at: now };
+    }
+    return aimed.distance;
+  };
+
+  const syncOrtho = (): void => {
+    const halfHeight = orthoHalfHeight(referenceDistance(false), camera.fov);
+    const halfWidth = halfHeight * camera.aspect;
+    ortho.position.copy(camera.position);
+    ortho.quaternion.copy(camera.quaternion);
+    if (ortho.top !== halfHeight || ortho.right !== halfWidth || ortho.near !== camera.near || ortho.far !== camera.far) {
+      ortho.left = -halfWidth;
+      ortho.right = halfWidth;
+      ortho.top = halfHeight;
+      ortho.bottom = -halfHeight;
+      ortho.near = camera.near;
+      ortho.far = camera.far;
+      ortho.updateProjectionMatrix();
+    }
+    ortho.updateMatrixWorld();
+  };
+
+  const viewSnapshot = (fresh = true): ViewSnapshot => {
+    camera.updateMatrixWorld();
+    const direction = camera.getWorldDirection(new Vector3());
+    const up = new Vector3(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
+    const p = camera.position;
+    return {
+      mode: navigation.state().mode,
+      position: { x: p.x, y: p.y, z: p.z },
+      direction: { x: direction.x, y: direction.y, z: direction.z },
+      up: { x: up.x, y: up.y, z: up.z },
+      referenceDistance: referenceDistance(fresh),
+      fovDeg: camera.fov,
+      aspect: camera.aspect,
+      near: camera.near,
+      far: camera.far,
+    };
+  };
 
   const computeFraming = (): CameraFraming | null =>
     extent
@@ -121,7 +196,9 @@ export function createViewer(container: HTMLElement, options: ViewerOptions = {}
     // Clavier, marche, transitions, limites de la vue du ciel et plans de coupe.
     navigation.update(last === null ? 0 : time - last);
     last = time;
-    renderer.render(city.scene, camera);
+    if (projection === 'orthographique') syncOrtho();
+    shown = projection === 'orthographique' ? ortho : camera;
+    renderer.render(city.scene, shown);
     frames++;
     if (time - windowStart >= 1000) {
       fps = (frames * 1000) / (time - windowStart);
@@ -149,6 +226,16 @@ export function createViewer(container: HTMLElement, options: ViewerOptions = {}
       navigation.setCity(null, null, null);
     },
     frameCity,
+    setProjection(next) {
+      projection = next;
+      if (next === 'orthographique') syncOrtho();
+      shown = next === 'orthographique' ? ortho : camera;
+    },
+    projection: () => projection,
+    renderCamera: () => shown,
+    viewSnapshot,
+    viewport: () => ({ width: container.clientWidth, height: container.clientHeight }),
+    cityExtent: () => extent,
     renderInfo: () => ({
       fps,
       triangles: renderer.info.render.triangles,

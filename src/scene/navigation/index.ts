@@ -1,5 +1,5 @@
 export { cardinalOf, compassHeading, northArrowRotation } from './compass';
-export { createNavigation, NAVIGATION_NOTICES, type NavigationController, type NavigationOptions } from './controller';
+export { createNavigation, NAVIGATION_NOTICES, type NavigationController, type NavigationOptions, type ViewGoal } from './controller';
 export { isIdle, isTypingTarget, moveActionOf, moveInputOf, NO_MOVE, type MoveAction, type MoveInput } from './keys';
 export {
   clampPitch,

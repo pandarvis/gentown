@@ -791,3 +791,342 @@ body {
   font-size: 0.95rem;
   box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.25);
 }
+
+/* --- Mode « Cadrer » : cadre de la pièce par-dessus la vue, panneau à gauche --- */
+
+.nav-bar__frame[aria-pressed='true'] {
+  border-color: #d9480f;
+  background: #fff4ec;
+  color: #b83c0b;
+  font-weight: 600;
+}
+
+/* Pendant le cadrage, l'aide des commandes masquerait le bas du cadre. */
+body.is-framing .nav-help {
+  display: none;
+}
+
+/* Les panneaux des coins s'effacent un peu pour laisser voir les bords du cadre. */
+body.is-framing .commune-search,
+body.is-framing .zone-load {
+  opacity: 0.45;
+  transition: opacity 0.2s;
+}
+
+body.is-framing .commune-search:hover,
+body.is-framing .commune-search:focus-within,
+body.is-framing .zone-load:hover,
+body.is-framing .zone-load:focus-within {
+  opacity: 1;
+}
+
+.frame-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none; /* la navigation continue à travers le cadre */
+}
+
+.frame-overlay[hidden],
+.framing-panel[hidden],
+.framing-panel__custom[hidden],
+.framing-panel__error[hidden],
+.framing-panel__empty[hidden] {
+  display: none;
+}
+
+.frame-overlay__frame {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  outline: 1px solid rgb(0 0 0 / 0.55);
+  /* Hors du cadre : assombri. */
+  box-shadow: 0 0 0 200vmax rgb(20 14 8 / 0.5);
+}
+
+.frame-overlay__tag {
+  position: absolute;
+  left: 0.4rem;
+  top: 0.4rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.35rem;
+  background: rgb(255 255 255 / 0.92);
+  color: #3a2f25;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.framing-panel {
+  position: fixed;
+  left: 1rem;
+  /* Au-dessus du résumé de la zone (en bas à gauche), sous la recherche de commune. */
+  bottom: 6.25rem;
+  z-index: 4; /* sous la carte 2D quand elle se rouvre */
+  width: min(18.5rem, calc(100vw - 2rem));
+  max-height: max(12rem, calc(100vh - 6.25rem - 12.5rem));
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 0.85rem 0.95rem 0.95rem;
+  border-radius: 0.8rem;
+  background: rgb(255 255 255 / 0.96);
+  box-shadow: 0 0.25rem 1.25rem rgb(0 0 0 / 0.22);
+  color: #222;
+  font-size: 0.9rem;
+}
+
+.framing-panel__title {
+  margin: 0 1.8rem 0.25rem 0;
+  font-size: 1.05rem;
+}
+
+.framing-panel__close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  width: 1.9rem;
+  height: 1.9rem;
+  border: none;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: #555;
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.framing-panel__close:hover {
+  background: #f1f3f5;
+}
+
+.framing-panel__intro {
+  margin: 0 0 0.6rem;
+  color: #555;
+  font-size: 0.85rem;
+}
+
+.framing-panel__field {
+  margin-top: 0.7rem;
+}
+
+.framing-panel__label,
+.framing-panel__subtitle {
+  display: block;
+  margin: 0 0 0.3rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #5a4a3a;
+  text-transform: uppercase;
+}
+
+.framing-panel__select,
+.framing-panel__input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid #b9b9b9;
+  border-radius: 0.45rem;
+  background: #fff;
+  color: #222;
+  font: inherit;
+}
+
+.framing-panel__custom {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+}
+
+.framing-panel__dimension {
+  flex: 1;
+  font-size: 0.8rem;
+  color: #555;
+}
+
+.framing-panel__dimension-label {
+  display: block;
+  margin-bottom: 0.15rem;
+}
+
+.framing-panel__times {
+  padding-bottom: 0.5rem;
+  color: #777;
+}
+
+.framing-panel__error {
+  margin: 0.35rem 0 0;
+  color: #b3261e;
+  font-size: 0.82rem;
+}
+
+.framing-panel__segments {
+  display: flex;
+  padding: 0.15rem;
+  border-radius: 0.6rem;
+  background: #ece8e1;
+}
+
+.framing-panel__segment {
+  flex: 1;
+  padding: 0.45rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: #333;
+  font: inherit;
+  cursor: pointer;
+}
+
+.framing-panel__segment[aria-pressed='true'] {
+  background: #fff;
+  border-color: #d9480f;
+  color: #b83c0b;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+
+.framing-panel__hint,
+.framing-panel__scale {
+  margin: 0.35rem 0 0;
+  color: #444;
+  font-size: 0.85rem;
+}
+
+.framing-panel__scale {
+  margin-top: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.framing-panel__button {
+  padding: 0.5rem 0.8rem;
+  border: 1px solid #b9b9b9;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #333;
+  font: inherit;
+  cursor: pointer;
+}
+
+.framing-panel__button:hover:not(:disabled) {
+  background: #f6f3ee;
+}
+
+.framing-panel__button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.framing-panel__button--primary {
+  width: 100%;
+  margin-top: 0.85rem;
+  border-color: #b83c0b;
+  background: #d9480f;
+  color: #fff;
+  font-weight: 600;
+}
+
+.framing-panel__button--primary:hover:not(:disabled) {
+  background: #b83c0b;
+}
+
+.framing-panel__status {
+  margin: 0.4rem 0 0;
+  color: #2b6a2f;
+  font-size: 0.85rem;
+}
+
+.framing-panel__status:empty {
+  display: none;
+}
+
+.framing-panel__saved {
+  margin-top: 0.9rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid rgb(0 0 0 / 0.1);
+}
+
+.framing-panel__save {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.framing-panel__list {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.framing-panel__item {
+  display: flex;
+  align-items: stretch;
+  gap: 0.25rem;
+  margin-top: 0.3rem;
+}
+
+.framing-panel__go {
+  flex: 1;
+  min-width: 0;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid #ddd6cc;
+  border-radius: 0.45rem;
+  background: #faf8f4;
+  color: #222;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.framing-panel__go:hover {
+  border-color: #d9480f;
+}
+
+.framing-panel__go-name {
+  display: block;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.framing-panel__go-detail {
+  display: block;
+  color: #666;
+  font-size: 0.78rem;
+}
+
+.framing-panel__remove {
+  width: 2rem;
+  border: 1px solid transparent;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: #777;
+  font-size: 1.15rem;
+  cursor: pointer;
+}
+
+.framing-panel__remove:hover {
+  border-color: #e3b4ad;
+  background: #fbeeec;
+  color: #b3261e;
+}
+
+.framing-panel__empty {
+  margin: 0.45rem 0 0;
+  color: #777;
+  font-size: 0.85rem;
+}
+
+.framing-panel__segment:focus-visible,
+.framing-panel__button:focus-visible,
+.framing-panel__go:focus-visible,
+.framing-panel__remove:focus-visible,
+.framing-panel__close:focus-visible,
+.framing-panel__select:focus-visible,
+.framing-panel__input:focus-visible {
+  outline: 2px solid #2f6fdf;
+  outline-offset: 2px;
+}

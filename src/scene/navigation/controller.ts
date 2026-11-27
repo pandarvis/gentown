@@ -6,7 +6,7 @@
  * voisins, testés sans WebGL ; ici, on ne fait que brancher les événements du navigateur
  * et appliquer les poses à la caméra.
  */
-import { MathUtils, Plane, Raycaster, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three';
+import { MathUtils, Plane, Raycaster, Vector2, Vector3, type Camera, type Object3D, type PerspectiveCamera } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { ScenePoint } from '../../geo/sceneAxes';
 import type { SceneExtent } from '../city/stats';
@@ -14,6 +14,7 @@ import { clipPlanes, type CameraFraming } from '../framing';
 import { compassHeading } from './compass';
 import { isTypingTarget, moveActionOf, moveInputOf, type MoveAction } from './keys';
 import {
+  clampPitch,
   eyePosition,
   landPedestrian,
   lookBy,
@@ -21,7 +22,7 @@ import {
   stepPedestrian,
   type PedestrianState,
 } from './pedestrian';
-import { INITIAL_NAVIGATION, SKY, SKY_ZOOM, TRANSITION, WALK, type NavigationState } from './settings';
+import { INITIAL_NAVIGATION, SKY, SKY_ZOOM, TRANSITION, WALK, type NavigationMode, type NavigationState } from './settings';
 import { constrainSky, sceneBoundsOf, skyPanDelta, skyPoseOver, type SkyLimits } from './sky';
 import {
   anchoredSkyPose,
@@ -64,6 +65,18 @@ export interface NavigationOptions {
   reducedMotion?(): boolean;
   /** Rotation de la vue du ciel par quarts de tour (par défaut `SKY.quarterTurns` : désactivée). */
   quarterTurns?: boolean;
+  /**
+   * Caméra affichée, pour viser au double-clic (par défaut `camera`). Différente quand la
+   * vue est rendue en orthographique (mode « Cadrer ») : on vise ce que l'on voit.
+   */
+  pickCamera?(): Camera;
+}
+
+/** Un point de vue à rejoindre (vue enregistrée) : mode, position de la caméra, point visé. */
+export interface ViewGoal {
+  readonly mode: NavigationMode;
+  readonly position: ScenePoint;
+  readonly target: ScenePoint;
 }
 
 export interface NavigationController {
@@ -96,6 +109,19 @@ export interface NavigationController {
   readonly quarterTurns: boolean;
   /** Tourne la vue du ciel d'un quart de tour (avec l'option `quarterTurns` seulement). */
   turnQuarter(direction: TurnDirection): void;
+  /**
+   * Rejoint un point de vue (vue enregistrée), animé : vue du ciel (caméra et cible,
+   * gardées dans la zone) ou vue piéton (posé au plus près de `position`, regard vers
+   * `target`). Faux si c'est impossible (transition en cours, pas de ville, pas où se poser).
+   */
+  goToView(goal: ViewGoal): boolean;
+  /** Cible de la vue du ciel (point visé au centre de l'écran). */
+  skyTarget(): ScenePoint;
+  /**
+   * Distance (m) de la caméra à la ville au centre de l'écran (lancer de rayon), `null`
+   * si rien n'est touché (ciel, hors de la ville).
+   */
+  centerDistance(): number | null;
   /** Une image : clavier, marche, animations, limites, plans de coupe. */
   update(dtMs: number): void;
   dispose(): void;
@@ -214,18 +240,19 @@ export function createNavigation(options: NavigationOptions): NavigationControll
   // --- Actions --------------------------------------------------------------------
 
   /** Rayon de la caméra par le point (`clientX`, `clientY`) de l'écran ; `null` si la vue n'a pas de taille. */
-  const rayAt = (clientX: number, clientY: number): { raycaster: Raycaster; ndc: Vector2 } | null => {
+  const rayAt = (clientX: number, clientY: number, from: Camera = camera): { raycaster: Raycaster; ndc: Vector2 } | null => {
     const rect = element.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     const ndc = new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     const raycaster = new Raycaster();
-    camera.updateMatrixWorld();
-    raycaster.setFromCamera(ndc, camera);
+    from.updateMatrixWorld();
+    raycaster.setFromCamera(ndc, from);
     return { raycaster, ndc };
   };
 
+  /** Point de la ville vu au pixel (`clientX`, `clientY`), dans la caméra affichée. */
   const pickAt = (clientX: number, clientY: number): Vector3 | null => {
-    const ray = rayAt(clientX, clientY);
+    const ray = rayAt(clientX, clientY, options.pickCamera?.() ?? camera);
     if (!ray) return null;
     const hit = ray.raycaster.intersectObjects(options.pickTargets(), true).find((h) => Number.isFinite(h.point.x));
     return hit ? hit.point.clone() : null;
@@ -298,6 +325,46 @@ export function createNavigation(options: NavigationOptions): NavigationControll
     const d = lookDirection(0, pitch);
     const position = { x: target.x - d.x * distance, y: target.y - d.y * distance, z: target.z - d.z * distance };
     startTransition('recentrer', { position, heading: 0, pitch }, () => enterSky(position, target));
+  };
+
+  const goToView = (goal: ViewGoal): boolean => {
+    if (transition) return false;
+    if (goal.mode === 'pieton') {
+      if (!surface) {
+        notice(NAVIGATION_NOTICES.noCity);
+        return false;
+      }
+      const look = poseLookingAt(goal.position, goal.target);
+      const landing = landPedestrian(surface, { x: goal.position.x, y: 0 - goal.position.z }, look.heading);
+      if (!landing) {
+        notice(NAVIGATION_NOTICES.noSpot);
+        return false;
+      }
+      const arriving = { ...landing, pitch: clampPitch(look.pitch) };
+      const kind = state.mode === 'pieton' ? 'recentrer' : 'mode';
+      walker = null;
+      setState({ mode: 'pieton' });
+      startTransition(kind, { position: eyePosition(arriving), heading: arriving.heading, pitch: arriving.pitch }, () => {
+        walker = arriving;
+        element.style.cursor = 'grab';
+      });
+      return true;
+    }
+    const fixed = limits ? constrainSky(goal.position, goal.target, limits) : null;
+    const { camera: position, target } = fixed ?? { camera: goal.position, target: goal.target };
+    const kind = state.mode === 'pieton' ? 'mode' : 'recentrer';
+    walker = null;
+    setState({ mode: 'ciel' });
+    startTransition(kind, poseLookingAt(position, target), () => enterSky(position, target));
+    return true;
+  };
+
+  const centerDistance = (): number | null => {
+    const center = screenCenter();
+    const ray = rayAt(center.clientX, center.clientY);
+    if (!ray) return null;
+    const hit = ray.raycaster.intersectObjects(options.pickTargets(), true).find((h) => Number.isFinite(h.distance));
+    return hit ? hit.distance : null;
   };
 
   // --- Zoom de la vue du ciel (`skyZoom.ts`) -------------------------------------
@@ -609,6 +676,9 @@ export function createNavigation(options: NavigationOptions): NavigationControll
     setFast: (fast) => setState({ fast }),
     quarterTurns,
     turnQuarter,
+    goToView,
+    skyTarget: () => ({ x: controls.target.x, y: controls.target.y, z: controls.target.z }),
+    centerDistance,
     update,
     dispose() {
       window.removeEventListener('keydown', onKeyDown);
