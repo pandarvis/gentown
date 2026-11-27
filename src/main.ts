@@ -1,8 +1,9 @@
 import { completeCommune, searchCommunes } from './geo/communes';
 import { createViewer } from './scene/viewer';
-import { appState } from './state';
+import { appState, selectCommune } from './state';
 import { mountCommuneSearch } from './ui/communeSearch';
 import { showMessage } from './ui/message';
+import { mountZoneMap } from './ui/zoneMap';
 
 const container = document.querySelector<HTMLElement>('#app');
 if (!container) {
@@ -25,6 +26,16 @@ mountCommuneSearch(document.body, {
   search: (query, signal) => searchCommunes(query, { signal }),
   choose: async (commune, signal) => {
     // On récupère le contour officiel ; à défaut, la commune reste utilisable sans lui.
-    appState.set({ commune: await completeCommune(commune, { signal }) });
+    // Une autre commune efface la zone choisie pour la précédente.
+    selectCommune(appState, await completeCommune(commune, { signal }));
   },
 });
+
+// Carte 2D : s'ouvre quand une commune est choisie, pour tracer la zone à modéliser.
+mountZoneMap(document.body, { store: appState });
+
+// En développement seulement : l'état est lisible depuis la console du navigateur
+// (par exemple `gentown.appState.get().zone`).
+if (import.meta.env.DEV) {
+  Object.assign(window, { gentown: { appState } });
+}

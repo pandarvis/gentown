@@ -133,3 +133,228 @@ body {
 .commune-search__selected-name {
   font-size: 1.2rem;
 }
+
+/* --- Carte 2D : choix de la zone à modéliser --- */
+
+.zone-map {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  background: #e9e5dc;
+}
+
+.zone-map[hidden],
+.zone-summary[hidden],
+.zone-map__button[hidden] {
+  display: none;
+}
+
+.zone-map__map {
+  position: absolute;
+  inset: 0;
+}
+
+.zone-map__map.is-drawing,
+.zone-map__map.is-drawing .leaflet-interactive {
+  cursor: crosshair;
+}
+
+/* Pendant un tracé, les poignées ne gênent pas. */
+.zone-map__map.is-drawing .zone-map__handle {
+  display: none;
+}
+
+.zone-map__map.is-moving,
+.zone-map__map.is-moving .leaflet-interactive {
+  cursor: grabbing;
+}
+
+.zone-map__zone {
+  cursor: move;
+}
+
+.zone-map__handle {
+  box-sizing: border-box;
+  border: 3px solid #d9480f;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+}
+
+.zone-map__handle--southWest,
+.zone-map__handle--northEast {
+  cursor: nesw-resize;
+}
+
+.zone-map__handle--southEast,
+.zone-map__handle--northWest {
+  cursor: nwse-resize;
+}
+
+.zone-map__handle--move {
+  border-radius: 50%;
+  cursor: move;
+  background:
+    linear-gradient(#d9480f, #d9480f) center / 14px 3px no-repeat,
+    linear-gradient(#d9480f, #d9480f) center / 3px 14px no-repeat,
+    #fff;
+}
+
+.zone-map__panel {
+  position: absolute;
+  left: 1rem;
+  bottom: 1rem;
+  z-index: 1000; /* au-dessus des couches Leaflet */
+  width: min(24rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 1rem;
+  border-radius: 0.75rem;
+  background: rgb(255 255 255 / 0.96);
+  box-shadow: 0 0.25rem 1.25rem rgb(0 0 0 / 0.22);
+  color: #222;
+}
+
+.zone-map__title {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.zone-map__commune {
+  margin: 0.15rem 0 0;
+  font-size: 0.95rem;
+  color: #1c4fa8;
+  font-weight: 600;
+}
+
+.zone-map__help {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: #444;
+}
+
+.zone-map__dimensions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0.75rem 0 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.5rem;
+  background: #fff4e6;
+}
+
+.zone-map__term {
+  font-size: 0.9rem;
+  color: #555;
+}
+
+.zone-map__value {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.zone-map__message {
+  margin: 0.6rem 0 0;
+  font-size: 0.9rem;
+  color: #555;
+}
+
+.zone-map__message[data-kind='warning'] {
+  color: #a35200;
+  font-weight: 600;
+}
+
+.zone-map__message[data-kind='error'] {
+  color: #a3261b;
+  font-weight: 600;
+}
+
+.zone-map__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+
+.zone-map__button {
+  padding: 0.5rem 0.85rem;
+  border: 1px solid #b9b9b9;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #222;
+  font: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.zone-map__button:hover:not(:disabled) {
+  background: #f1f3f5;
+}
+
+.zone-map__button:focus-visible {
+  outline: 2px solid #2f6fdf;
+  outline-offset: 2px;
+}
+
+.zone-map__button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.zone-map__button[aria-pressed='true'] {
+  border-color: #d9480f;
+  color: #d9480f;
+}
+
+.zone-map__button--primary {
+  border-color: #d9480f;
+  background: #d9480f;
+  color: #fff;
+  font-weight: 600;
+}
+
+.zone-map__button--primary:hover:not(:disabled) {
+  background: #b83c0b;
+}
+
+.zone-map__button--quiet {
+  border-color: transparent;
+  background: transparent;
+  color: #555;
+}
+
+/* Résumé de la zone validée, par-dessus la vue 3D. */
+.zone-summary {
+  position: fixed;
+  left: 1rem;
+  bottom: 1rem;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  max-width: calc(100vw - 2rem);
+  box-sizing: border-box;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.75rem;
+  background: rgb(255 255 255 / 0.94);
+  box-shadow: 0 0.25rem 1.25rem rgb(0 0 0 / 0.18);
+  color: #222;
+}
+
+.zone-summary__label {
+  flex-basis: 100%;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #777;
+}
+
+.zone-summary__value {
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}

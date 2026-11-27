@@ -25,6 +25,24 @@ pour distinguer les homonymes. Flèches haut/bas pour parcourir, Entrée pour ch
 Échap pour fermer ; ou cliquez sur une commune. La recherche utilise l'API Découpage
 administratif (<https://geo.api.gouv.fr>), gratuite et sans clé : il faut une connexion Internet.
 
+### Choisir la zone à modéliser
+
+Dès qu'une commune est choisie, une carte s'ouvre sur elle, avec son contour en pointillés bleus
+et une zone proposée de 1 km × 1 km au centre (cadre orange).
+
+- Faites glisser le cadre (ou la croix du milieu) pour le déplacer.
+- Tirez sur un coin pour changer sa taille.
+- « Tracer une autre zone », puis faites glisser sur la carte, pour en tracer une nouvelle
+  (Échap pour annuler).
+- La largeur, la hauteur et la surface réelles s'affichent en direct, en mètres.
+- Chaque côté mesure de 100 m à 3 km : au-delà, le cadre s'arrête et un message le signale
+  (limites réglées dans `ZONE_LIMITS`, `src/geo/zone.ts`).
+- « Valider la zone » enregistre la zone et ferme la carte ; « Modifier la zone », en bas à
+  gauche, la rouvre. Choisir une autre commune efface la zone.
+
+Fonds de carte (bouton en haut à droite), gratuits et sans clé : Plan IGN et photos aériennes
+de la Géoplateforme de l'IGN (<https://data.geopf.fr/wmts>), ou OpenStreetMap.
+
 ## Tester et construire
 
 ```sh
@@ -39,8 +57,8 @@ Mayhem vérifie chaque travail avec `npm ci`, `npm test` et `npm run build` (voi
 
 - `src/scene/` : rendu 3D (scène, caméra, vue three.js).
 - `src/geo/` : géographie (géocodage, coordonnées, données IGN et OSM).
-- `src/ui/` : interface (styles, messages, recherche de commune).
-- `src/state.ts` : état de l'application (commune choisie), observable par abonnement.
+- `src/ui/` : interface (styles, messages, recherche de commune, carte 2D du choix de la zone).
+- `src/state.ts` : état de l'application (commune choisie, zone validée), observable par abonnement.
 - `src/main.ts` : point d'entrée de la page.
 
 Les tests sont à côté du code, en `*.test.ts`.
