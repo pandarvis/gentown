@@ -24,3 +24,112 @@ body {
   text-align: center;
   color: #333;
 }
+
+/* --- Recherche de commune, par-dessus la vue 3D --- */
+
+.commune-search {
+  position: fixed;
+  top: 1rem;
+  left: 1rem;
+  z-index: 10;
+  width: min(26rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  padding: 0.75rem;
+  border-radius: 0.75rem;
+  background: rgb(255 255 255 / 0.94);
+  box-shadow: 0 0.25rem 1.25rem rgb(0 0 0 / 0.18);
+  color: #222;
+}
+
+.commune-search__label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #555;
+}
+
+.commune-search__input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #b9b9b9;
+  border-radius: 0.5rem;
+  font: inherit;
+  font-size: 1.05rem;
+  background: #fff;
+}
+
+.commune-search__input:focus {
+  outline: 2px solid #2f6fdf;
+  outline-offset: 1px;
+  border-color: transparent;
+}
+
+.commune-search__list {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0.25rem 0;
+  max-height: min(22rem, 60vh);
+  overflow-y: auto;
+  border: 1px solid #ddd;
+  border-radius: 0.5rem;
+  background: #fff;
+}
+
+.commune-search__list[hidden],
+.commune-search__status[hidden],
+.commune-search__selected[hidden] {
+  display: none;
+}
+
+.commune-search__option {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.45rem 0.75rem;
+  cursor: pointer;
+}
+
+.commune-search__option.is-active {
+  background: #e7efff;
+}
+
+.commune-search__name {
+  font-weight: 600;
+}
+
+.commune-search__detail {
+  font-size: 0.85rem;
+  color: #666;
+}
+
+.commune-search__status {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+  color: #555;
+}
+
+.commune-search__status[data-kind='error'] {
+  color: #a3261b;
+}
+
+.commune-search__selected {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin: 0.6rem 0 0;
+  padding-top: 0.6rem;
+  border-top: 1px solid #e3e3e3;
+}
+
+.commune-search__selected-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #777;
+}
+
+.commune-search__selected-name {
+  font-size: 1.2rem;
+}

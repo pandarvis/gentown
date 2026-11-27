@@ -19,6 +19,12 @@ npm run dev
 Le navigateur s'ouvre sur la page (sinon : <http://localhost:5173>).
 Souris : clic gauche pour tourner, molette pour zoomer, clic droit pour se déplacer.
 
+En haut à gauche, tapez au moins deux lettres du nom d'une commune (par exemple « alb ») :
+les communes proposées s'affichent avec leur département, leur code postal et leur population,
+pour distinguer les homonymes. Flèches haut/bas pour parcourir, Entrée pour choisir,
+Échap pour fermer ; ou cliquez sur une commune. La recherche utilise l'API Découpage
+administratif (<https://geo.api.gouv.fr>), gratuite et sans clé : il faut une connexion Internet.
+
 ## Tester et construire
 
 ```sh
@@ -33,7 +39,8 @@ Mayhem vérifie chaque travail avec `npm ci`, `npm test` et `npm run build` (voi
 
 - `src/scene/` : rendu 3D (scène, caméra, vue three.js).
 - `src/geo/` : géographie (géocodage, coordonnées, données IGN et OSM).
-- `src/ui/` : interface (styles, messages).
+- `src/ui/` : interface (styles, messages, recherche de commune).
+- `src/state.ts` : état de l'application (commune choisie), observable par abonnement.
 - `src/main.ts` : point d'entrée de la page.
 
 Les tests sont à côté du code, en `*.test.ts`.
