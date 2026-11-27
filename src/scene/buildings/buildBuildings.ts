@@ -6,7 +6,7 @@
  */
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial } from 'three';
 import type { Building, FootprintPolygon } from '../../data/buildings';
-import { signedArea } from '../../data/buildings/geometry';
+import { footprintBounds, signedArea } from '../../data/buildings/geometry';
 import type { Heightmap } from '../../data/terrain';
 import { localToScene } from '../../geo/sceneAxes';
 import type { LocalBBox } from '../../geo/types';
@@ -24,6 +24,7 @@ import {
   DEFAULT_SIMPLIFY_TOLERANCE_M,
   SCENE_CATEGORY_OF,
   type BuildBuildingsOptions,
+  type BuildingModel,
   type BuildingSceneCategory,
   type LocalPoint3,
 } from './types';
@@ -50,6 +51,11 @@ export interface BuildingMeshUserData {
   readonly triangleStarts: Uint32Array;
   /** Nombre de facettes planes du mesh (valeurs de l'attribut `facetIndex`). */
   readonly facetCount: number;
+  /**
+   * Bâtiments remplacés par un modèle détaillé (`options.models`) : identifiant IGN → nom
+   * du modèle (« Cathédrale Sainte-Cécile d'Albi »). Vide sans modèle.
+   */
+  readonly modelNames: Readonly<Record<string, string>>;
 }
 
 export type BuildingMesh = Mesh<BufferGeometry, MeshStandardMaterial> & { userData: BuildingMeshUserData };
@@ -68,6 +74,15 @@ export interface BuildBuildingsStats {
   readonly outside: number;
   /** Bâtiments construits découpés au bord de la zone. */
   readonly clipped: number;
+  /** Bâtiments construits avec un modèle détaillé (`options.models`), comptés dans `built`. */
+  readonly models: number;
+  /**
+   * Modèles non construits car leur emprise sort de la zone : leur bâtiment garde
+   * l'extrusion découpée (comptée dans `built` et `clipped`).
+   */
+  readonly modelsAtEdge: number;
+  /** Bâtiments non construits car remplacés par le modèle d'un autre (`BuildingModel.absorbs`). */
+  readonly absorbed: number;
   /** Bâtiments construits par catégorie de scène. */
   readonly byCategory: Readonly<Record<BuildingSceneCategory, number>>;
   /** Origine de l'altitude du sol des bâtiments construits. */
@@ -117,6 +132,7 @@ class CategoryBuffer {
   readonly buildingIndex = new Growable(new Uint32Array(4096), (n) => new Uint32Array(n));
   readonly facetIndex = new Growable(new Uint32Array(4096), (n) => new Uint32Array(n));
   readonly buildingIds: string[] = [];
+  readonly modelNames: Record<string, string> = {};
   readonly triangleStarts: number[] = [0];
   triangles = 0;
   facets = 0;
@@ -136,8 +152,16 @@ class CategoryBuffer {
     this.triangles++;
   }
 
-  startBuilding(id: string): void {
+  /** Commence un bâtiment ; `modelName` s'il est construit avec un modèle détaillé. */
+  startBuilding(id: string, modelName?: string): void {
     this.buildingIds.push(id);
+    if (modelName !== undefined) this.modelNames[id] = modelName;
+  }
+
+  /** Ajoute les triangles d'une facette plane, puis la clôt. */
+  facet(triangles: readonly LocalPoint3[]): void {
+    for (let i = 0; i + 2 < triangles.length; i += 3) this.triangle(triangles[i]!, triangles[i + 1]!, triangles[i + 2]!);
+    this.endFacet();
   }
 
   endFacet(): void {
@@ -170,6 +194,7 @@ class CategoryBuffer {
       buildingIds: this.buildingIds,
       triangleStarts: Uint32Array.from(this.triangleStarts),
       facetCount: this.facets,
+      modelNames: this.modelNames,
     };
     mesh.userData = userData;
     return mesh;
@@ -179,6 +204,11 @@ class CategoryBuffer {
 /** Vrai si les deux rectangles ont une surface commune (se toucher par un bord ne suffit pas). */
 function boundsOverlap(a: LocalBBox, b: LocalBBox): boolean {
   return a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
+}
+
+/** Vrai si le rectangle `a` est entièrement dans `b` (bords compris). */
+function boundsInside(a: LocalBBox, b: LocalBBox): boolean {
+  return a.minX >= b.minX && a.maxX <= b.maxX && a.minY >= b.minY && a.maxY <= b.maxY;
 }
 
 /** Morceaux de découpe : ceux de moins de `minArea` m² disparaissent (seuil de la simplification). */
@@ -197,6 +227,12 @@ function dropSmallParts(polygons: readonly FootprintPolygon[], minArea: number):
  *    l'emprise, gouttière à `sol + building.height` ;
  * 3. un mur (deux triangles, une facette) par côté de chaque anneau, trous compris ;
  * 4. toit par `options.roof` (toit plat par défaut). Pas de face sous la base (enterrée).
+ *
+ * Un bâtiment qui a un modèle détaillé (`options.models`, les monuments) est construit
+ * avec les facettes du modèle à la place des étapes 1, 3 et 4, posé sur le relief sous
+ * l'emprise du modèle, si ce modèle tient entièrement dans la zone ; sinon il garde le
+ * traitement ci-dessus (extrusion découpée). Les bâtiments absorbés par un modèle
+ * construit ne sont pas construits.
  *
  * Renvoie un groupe `buildings` avec un mesh par catégorie de scène non vide
  * (`buildings-maison`, `buildings-immeuble`, `buildings-monument`). Coordonnées de la
@@ -219,17 +255,66 @@ export function buildBuildings(
   const categoryOf = options.categoryOf ?? ((building: Building) => SCENE_CATEGORY_OF[building.category]);
   const zone = options.clipToZone === false ? null : (options.zoneBounds ?? null);
 
+  // Modèles détaillés : seuls ceux qui tiennent entièrement dans la zone sont construits
+  // (un modèle ne se découpe pas) ; les autres bâtiments gardent l'extrusion découpée.
+  const models = new Map<string, BuildingModel>();
+  let modelsAtEdge = 0;
+  if (options.models) {
+    const byId = new Map(buildings.map((b) => [b.id, b]));
+    for (const [id, model] of options.models(buildings)) {
+      const building = byId.get(id);
+      if (!building) continue;
+      if (zone && !(boundsInside(building.bounds, zone) && boundsInside(footprintBounds(model.footprint), zone))) {
+        modelsAtEdge++;
+        continue;
+      }
+      models.set(id, model);
+    }
+  }
+  const absorbedIds = new Set<string>();
+  for (const model of models.values()) {
+    for (const id of model.absorbs ?? []) if (!models.has(id)) absorbedIds.add(id);
+  }
+
   const buffers = new Map<BuildingSceneCategory, CategoryBuffer>();
+  const bufferOf = (category: BuildingSceneCategory): CategoryBuffer => {
+    let buffer = buffers.get(category);
+    if (!buffer) {
+      buffer = new CategoryBuffer(altitudeOffset);
+      buffers.set(category, buffer);
+    }
+    return buffer;
+  };
   const byCategory: Record<BuildingSceneCategory, number> = { maison: 0, immeuble: 0, monument: 0 };
   const groundSources: Record<GroundSource, number> = { ign: 0, relief: 0, defaut: 0 };
   let tooSmall = 0;
   let invalid = 0;
   let outside = 0;
   let clipped = 0;
+  let modelsBuilt = 0;
+  let absorbed = 0;
   let verticesBefore = 0;
   let verticesAfter = 0;
 
   for (const building of buildings) {
+    if (absorbedIds.has(building.id)) {
+      absorbed++;
+      continue;
+    }
+    const model = models.get(building.id);
+    if (model) {
+      // Modèle détaillé : ses facettes remplacent murs et toit, sous l'identifiant du bâtiment.
+      const category = model.category ?? categoryOf(building);
+      const buffer = bufferOf(category);
+      const { ground, base, source } = buildingGround(building, model.footprint, heightmap, groundOptions);
+      buffer.startBuilding(building.id, model.name);
+      for (const facet of model.build({ building, ground, base })) buffer.facet(facet.triangles);
+      buffer.endBuilding();
+      byCategory[category]++;
+      groundSources[source]++;
+      modelsBuilt++;
+      continue;
+    }
     if (!(building.height > 0) || !Number.isFinite(building.height)) {
       invalid++;
       continue;
@@ -262,11 +347,7 @@ export function buildBuildings(
     }
 
     const category = categoryOf(building);
-    let buffer = buffers.get(category);
-    if (!buffer) {
-      buffer = new CategoryBuffer(altitudeOffset);
-      buffers.set(category, buffer);
-    }
+    const buffer = bufferOf(category);
 
     const { ground, base, source } = buildingGround(building, polygons, heightmap, groundOptions);
     const eave = ground + building.height;
@@ -289,11 +370,7 @@ export function buildBuildings(
         }
       }
     }
-    for (const facet of roof({ building, polygons, eaveAltitude: eave, baseAltitude: base })) {
-      const t = facet.triangles;
-      for (let i = 0; i + 2 < t.length; i += 3) buffer.triangle(t[i]!, t[i + 1]!, t[i + 2]!);
-      buffer.endFacet();
-    }
+    for (const facet of roof({ building, polygons, eaveAltitude: eave, baseAltitude: base })) buffer.facet(facet.triangles);
     buffer.endBuilding();
 
     for (const { outer, holes } of building.footprint) {
@@ -322,6 +399,9 @@ export function buildBuildings(
       invalid,
       outside,
       clipped,
+      models: modelsBuilt,
+      modelsAtEdge,
+      absorbed,
       byCategory,
       groundSources,
       footprintVertices: { before: verticesBefore, after: verticesAfter },

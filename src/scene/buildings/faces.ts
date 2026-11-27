@@ -41,6 +41,18 @@ export function buildingIdAtFace(
   return index >= 0 ? mesh.userData.buildingIds[index] : undefined;
 }
 
+/**
+ * Nom du modèle détaillé (monument) du bâtiment d'un triangle (« Cathédrale Sainte-Cécile
+ * d'Albi »), ou `undefined` si ce bâtiment est extrudé ou hors du mesh.
+ */
+export function buildingModelNameAtFace(
+  mesh: Mesh<BufferGeometry> & { userData: BuildingMeshUserData },
+  faceIndex: number,
+): string | undefined {
+  const id = buildingIdAtFace(mesh, faceIndex);
+  return id === undefined ? undefined : mesh.userData.modelNames?.[id];
+}
+
 /** Triangles d'un bâtiment dans un mesh (`start` inclus, `count` triangles), ou `null`. */
 export function buildingTriangles(
   mesh: { userData: BuildingMeshUserData },

@@ -10,6 +10,7 @@ import type { ZoneData } from '../../data/zone/types';
 import { buildBuildings, type BuildBuildingsOptions } from '../buildings';
 import { disposeObject } from '../dispose';
 import { buildGround, waterPlanes, type GroundOptions } from '../ground';
+import { monumentModels, type MonumentOptions } from '../monuments';
 import { applyPalette, type Palette } from '../palette';
 import { buildTerrain, type TerrainMeshOptions, type TerrainWaterSurface } from '../terrain';
 import { CITY_LAYER_LABELS, FLAT_RELIEF_STEP_M, flatRelief, planCity, type CityLayer, type CityPlan } from './plan';
@@ -24,6 +25,11 @@ export interface CityOptions {
   readonly terrain?: TerrainMeshOptions;
   /** Réglages des bâtiments (`buildBuildings`). */
   readonly buildings?: BuildBuildingsOptions;
+  /**
+   * Monuments remplacés par un modèle détaillé (`src/scene/monuments/`) : registre et
+   * repère (celui de la zone par défaut). `false` les désactive (bâtiments tous extrudés).
+   */
+  readonly monuments?: MonumentOptions | false;
   /** Réglages des routes, de l'eau et de la végétation (`buildGround`). */
   readonly ground?: GroundOptions;
   /** Altitude imposée du sol plat quand le relief manque (m). Voir `flatAltitudeOf`. */
@@ -108,6 +114,8 @@ export function cityBuildSteps(
       buildBuildings(zoneData.buildings!.buildings, getRelief(), {
         // Découpés net sur l'emprise de la zone, celle du terrain (`clipToZone: false` pour garder les bâtiments entiers).
         zoneBounds: plan.bounds,
+        // Monuments connus remplacés par leur modèle détaillé (`monuments: false` pour les désactiver).
+        models: options.monuments === false ? null : monumentModels({ frame: zoneData.frame, ...options.monuments }),
         ...(flat ? { groundTolerance: 0 } : {}),
         ...options.buildings,
       }),

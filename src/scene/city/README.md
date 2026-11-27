@@ -57,7 +57,9 @@ autres : elle est notée dans `userData.failures` (et dans le panneau). Les note
 ## Réglages (`CityOptions`)
 
 `terrain`, `buildings`, `ground` : réglages de chaque module (l'emprise du terrain est par
-défaut celle de la zone) ; `flatAltitude` : altitude imposée du sol plat ; `palette` :
+défaut celle de la zone) ; `monuments` : registre des monuments remplacés par un modèle
+détaillé (`src/scene/monuments/`, cathédrale Sainte-Cécile d'Albi), `false` pour les
+désactiver ; `flatAltitude` : altitude imposée du sol plat ; `palette` :
 couleurs à la place de celles de `PALETTE`.
 
 ## Palette, ombres, cadrage

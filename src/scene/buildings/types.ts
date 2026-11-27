@@ -90,7 +90,47 @@ export interface BuildBuildingsOptions {
   readonly zoneBounds?: LocalBBox | null;
   /** `false` désactive la découpe par `zoneBounds` (bâtiments entiers). Défaut : `true`. */
   readonly clipToZone?: boolean;
+  /**
+   * Modèles détaillés qui remplacent certains bâtiments (monuments connus), appelé une
+   * fois avec tous les bâtiments. Défaut : aucun (`null`). `buildCity` y passe le registre
+   * des monuments (`src/scene/monuments/`).
+   */
+  readonly models?: BuildingModelProvider | null;
 }
+
+/** Ce que reçoit `BuildingModel.build`. */
+export interface BuildingModelInput {
+  readonly building: Building;
+  /** Altitude du sol (m, avant `altitudeOffset`) : le zéro des hauteurs du modèle. */
+  readonly ground: number;
+  /** Altitude de la base (m, avant `altitudeOffset`), sous le relief : le bas des volumes posés au sol. */
+  readonly base: number;
+}
+
+/**
+ * Modèle détaillé qui remplace l'extrusion d'un bâtiment (un monument connu). Il est
+ * construit dans le mesh de sa catégorie, sous l'identifiant du bâtiment remplacé : la
+ * correspondance face → bâtiment marche comme pour les autres.
+ */
+export interface BuildingModel {
+  /** Nom du modèle (« Cathédrale Sainte-Cécile d'Albi ») : `userData.modelNames` du mesh. */
+  readonly name: string;
+  /** Catégorie de scène du modèle. Défaut : celle du bâtiment (`categoryOf`). */
+  readonly category?: BuildingSceneCategory;
+  /**
+   * Emprise au sol du modèle (repère local, contours trigonométriques) : le relief est
+   * cherché dessous, et un modèle dont l'emprise sort de la zone n'est pas construit (le
+   * bâtiment garde alors l'extrusion découpée).
+   */
+  readonly footprint: readonly FootprintPolygon[];
+  /** Autres bâtiments (identifiants IGN) que le modèle remplace aussi : ils ne sont pas construits. */
+  readonly absorbs?: readonly string[];
+  /** Facettes du modèle, en repère local, `z` en altitude réelle (avant `altitudeOffset`). */
+  build(input: BuildingModelInput): readonly Facet[];
+}
+
+/** Donne, parmi les bâtiments, ceux à remplacer par un modèle (identifiant IGN → modèle). */
+export type BuildingModelProvider = (buildings: readonly Building[]) => ReadonlyMap<string, BuildingModel>;
 
 /** Ce qu'une fonction de toit reçoit pour un bâtiment. */
 export interface RoofInput {

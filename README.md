@@ -70,6 +70,10 @@ pour tourner, molette pour zoomer, clic droit pour se déplacer. Une autre zone 
 commune remplace la ville (la mémoire de la précédente est libérée). Si une source manque,
 la ville s'affiche sans elle (sans relief : sur un sol plat), et le panneau le signale.
 
+Les monuments connus sont remplacés par un modèle low poly détaillé, posé sur leur emprise
+réelle : à Albi, la cathédrale Sainte-Cécile, avec son clocher-donjon de 78 m, son chevet
+arrondi et ses contreforts (`src/scene/monuments/README.md`).
+
 Détails, réglages et mesures : `src/scene/city/README.md`.
 
 ## Tester et construire
@@ -86,7 +90,7 @@ Mayhem vérifie chaque travail avec `npm ci`, `npm test` et `npm run build` (voi
 
 - `src/scene/` : rendu 3D : vue three.js, caméra et cadrage, palette des couleurs
   (`palette.ts`), terrain (`terrain/`), bâtiments (`buildings/`), routes, eau et végétation
-  (`ground/`), et leur assemblage en ville (`city/`).
+  (`ground/`), monuments détaillés (`monuments/`), et leur assemblage en ville (`city/`).
 - `src/geo/` : géographie (géocodage, coordonnées, choix de la zone).
 - `src/data/` : données de la zone : bâtiments (`buildings/`), OpenStreetMap (`osm/`),
   relief (`terrain/`), et leur chargement commun avec cache et progression (`zone/`).

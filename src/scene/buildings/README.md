@@ -24,7 +24,7 @@ assemblés dans la vue par `src/scene/city/`.
 - `clip.ts` : découpe des emprises par le rectangle de la zone (`clipFootprint`).
 - `ground.ts` : altitude du sol et de la base de chaque bâtiment.
 - `roof.ts` : triangulation (earcut de three.js) et toit plat `flatRoof`.
-- `faces.ts` : face → bâtiment, bâtiment → triangles.
+- `faces.ts` : face → bâtiment (et nom du modèle détaillé), bâtiment → triangles.
 - `types.ts` : catégories, couleurs, réglages, type `RoofBuilder`.
 - `buildings.fixtures.ts` : bâtiments, reliefs et ville synthétique pour les tests.
 
@@ -99,6 +99,17 @@ peut aiguiller selon `input.building` (catégorie, `nature`, identifiant) : toit
 pour les maisons, silhouette dédiée pour la cathédrale… Les pignons (triangles verticaux
 au-dessus de la gouttière) font partie des facettes du toit.
 
+## Modèles détaillés (monuments)
+
+`options.models` (`BuildingModelProvider`, appelé une fois avec tous les bâtiments) donne
+les bâtiments à remplacer par un modèle détaillé (`BuildingModel` : nom, emprise, facettes,
+bâtiments absorbés). Un tel bâtiment est construit avec les facettes du modèle au lieu de
+l'extrusion et du toit, dans le mesh de sa catégorie, sous son identifiant IGN, posé sur
+le relief sous l'emprise du modèle (`buildingGround`). Un modèle dont l'emprise sort de la
+zone n'est pas construit : le bâtiment garde l'extrusion découpée (`stats.modelsAtEdge`).
+`buildCity` y passe le registre des monuments : voir `src/scene/monuments/README.md`
+(cathédrale Sainte-Cécile d'Albi).
+
 ## Meshes et convention commune
 
 `buildBuildings` renvoie un `Group` nommé `buildings` (`userData.source = 'batiments'`,
@@ -125,7 +136,9 @@ et `normal` :
   partie de toit) ; les triangles d'une même facette forment un polygone fermé à
   l'export SVG ;
 - `userData.triangleStarts` : triangles du bâtiment `i` de `triangleStarts[i]` à
-  `triangleStarts[i + 1]` (exclu) ; les triangles d'un bâtiment sont contigus.
+  `triangleStarts[i + 1]` (exclu) ; les triangles d'un bâtiment sont contigus ;
+- `userData.modelNames` : identifiant IGN → nom du modèle détaillé des bâtiments remplacés
+  par un monument (`buildingModelNameAtFace(mesh, faceIndex)`).
 
 Retrouver un bâtiment après un `Raycaster` :
 
