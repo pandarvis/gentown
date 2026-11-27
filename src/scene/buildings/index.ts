@@ -12,7 +12,13 @@ export {
   type BuildingsGroupUserData,
 } from './buildBuildings';
 export { clipFootprint, clipPolygonToBox, type ClippedFootprint } from './clip';
-export { buildingIdAtFace, buildingIndexAtFace, buildingTriangles, isBuildingMesh } from './faces';
+export {
+  buildingIdAtFace,
+  buildingIndexAtFace,
+  buildingModelNameAtFace,
+  buildingTriangles,
+  isBuildingMesh,
+} from './faces';
 export { buildingGround, terrainMinUnder, type BuildingGround, type GroundSource } from './ground';
 export { flatRoof, triangulatePolygon } from './roof';
 export { isSimpleRing, isValidPolygon, simplifyFootprint, simplifyPolygon, simplifyRing } from './simplify';
@@ -26,6 +32,9 @@ export {
   DEFAULT_SIMPLIFY_TOLERANCE_M,
   SCENE_CATEGORY_OF,
   type BuildBuildingsOptions,
+  type BuildingModel,
+  type BuildingModelInput,
+  type BuildingModelProvider,
   type BuildingSceneCategory,
   type Facet,
   type LocalPoint3,
