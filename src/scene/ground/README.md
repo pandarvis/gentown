@@ -117,8 +117,9 @@ avant-becs (prismes droits), tympans d'arche (maçonnerie entre le tablier et l'
   (deux arcs centrés sur la ligne des naissances si la flèche dépasse la demi-ouverture,
   sinon arc brisé surbaissé, chaque moitié tendue sur sa corde) ; surbaissée.
 - `group.userData.bridgeList` : pour chaque pont, ses chemins OSM, sa structure, ses piles
-  (pied, tête, emprise), ses ouvertures (forme, naissances, clé) et l'altitude des bouts
-  du tablier.
+  (pied, tête, emprise), ses ouvertures (forme, naissances, clé), l'altitude des bouts
+  du tablier, son axe (`axis`) et sa demi-largeur praticable entre les parapets
+  (`walkHalfWidth`), pour marcher dessus en vue piéton (`src/scene/navigation/`).
 
 ## Pont-Vieux d'Albi (`pontVieux.ts`)
 

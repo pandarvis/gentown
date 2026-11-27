@@ -17,7 +17,8 @@ npm run dev
 ```
 
 Le navigateur s'ouvre sur la page (sinon : <http://localhost:5173>).
-Souris : clic gauche pour tourner, molette pour zoomer, clic droit pour se déplacer.
+Souris : clic gauche pour tourner, molette pour zoomer, clic droit pour se déplacer
+(voir « Se promener dans la ville » plus bas).
 
 En haut à gauche, tapez au moins deux lettres du nom d'une commune (par exemple « alb ») :
 les communes proposées s'affichent avec leur département, leur code postal et leur population,
@@ -65,8 +66,7 @@ Détails et mesures : `src/data/zone/README.md`.
 Dès que les données sont là, la ville apparaît en 3D low poly dans la vue, cadrée en vue
 plongeante (nord en haut) : relief, bâtiments (maisons en bois clair, immeubles en chêne,
 monuments couleur brique), routes, eau et végétation, avec le soleil et ses ombres.
-Le panneau affiche « Construction de la ville… » puis le nombre de triangles. Clic gauche
-pour tourner, molette pour zoomer, clic droit pour se déplacer. Une autre zone ou une autre
+Le panneau affiche « Construction de la ville… » puis le nombre de triangles. Une autre zone ou une autre
 commune remplace la ville (la mémoire de la précédente est libérée). Si une source manque,
 la ville s'affiche sans elle (sans relief : sur un sol plat), et le panneau le signale.
 
@@ -75,6 +75,25 @@ réelle : à Albi, la cathédrale Sainte-Cécile, avec son clocher-donjon de 78 
 arrondi et ses contreforts (`src/scene/monuments/README.md`).
 
 Détails, réglages et mesures : `src/scene/city/README.md`.
+
+### Se promener dans la ville
+
+Deux façons de se déplacer, avec les boutons en bas au centre de la vue :
+
+- **Vue du ciel** : glisser avec le clic gauche pour tourner, avec le clic droit (ou Maj +
+  clic gauche) pour déplacer la ville, molette pour zoomer vers le point visé ; au clavier,
+  flèches ou Z Q S D (W A S D en QWERTY). On ne passe pas sous le sol et on ne sort pas de
+  la zone. « Recentrer » revient à la vue d'ensemble ; la flèche rouge montre le nord (un
+  clic dessus : regarder vers le nord).
+- **Vue piéton** : double-cliquez sur le sol (ou « Vue piéton » : centre de l'écran) pour
+  vous y poser, les yeux à 1,6 m. Flèches ↑ ↓ ou Z S pour marcher (1,4 m/s ; Maj ou
+  « Plus vite » : 6 m/s), Q D pour un pas de côté, flèches ← → ou glisser la souris pour
+  regarder. On longe les murs sans les traverser, on marche sur les ponts (le Pont-Vieux
+  d'Albi compris) mais pas dans l'eau. Échap ou « Vue du ciel » pour remonter.
+
+Le passage d'une vue à l'autre est une courte animation, immédiate si le système demande
+de réduire les animations. L'aide des commandes s'affiche au-dessus des boutons (« ? » pour
+la montrer ou la masquer). Détails : `src/scene/navigation/README.md`.
 
 ## Tester et construire
 
@@ -90,7 +109,8 @@ Mayhem vérifie chaque travail avec `npm ci`, `npm test` et `npm run build` (voi
 
 - `src/scene/` : rendu 3D : vue three.js, caméra et cadrage, palette des couleurs
   (`palette.ts`), terrain (`terrain/`), bâtiments (`buildings/`), routes, eau et végétation
-  (`ground/`), monuments détaillés (`monuments/`), et leur assemblage en ville (`city/`).
+  (`ground/`), monuments détaillés (`monuments/`), leur assemblage en ville (`city/`) et
+  la navigation, vue du ciel et vue piéton (`navigation/`).
 - `src/geo/` : géographie (géocodage, coordonnées, choix de la zone).
 - `src/data/` : données de la zone : bâtiments (`buildings/`), OpenStreetMap (`osm/`),
   relief (`terrain/`), et leur chargement commun avec cache et progression (`zone/`).

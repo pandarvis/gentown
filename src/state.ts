@@ -2,6 +2,7 @@ import type { ZoneData, ZoneLoadState } from './data/zone/types';
 import type { Commune } from './geo/communes';
 import type { GeoBBox } from './geo/types';
 import type { CityBuildState } from './scene/city/buildState';
+import { INITIAL_NAVIGATION, type NavigationState } from './scene/navigation/settings';
 
 export type Listener<T> = (state: T, previous: T) => void;
 
@@ -60,9 +61,22 @@ export interface AppState {
    * `null` tant qu'il n'y a pas de données, et dès que la zone ou la commune change.
    */
   city: CityBuildState | null;
+  /**
+   * Navigation dans la vue 3D : vue du ciel ou vue piéton, transition en cours, vue
+   * piéton possible, option « Plus vite ». Recopiée depuis `viewer.navigation`
+   * (`src/scene/navigation/`) par `src/main.ts`.
+   */
+  navigation: NavigationState;
 }
 
-export const INITIAL_STATE: AppState = { commune: null, zone: null, zoneData: null, zoneLoad: null, city: null };
+export const INITIAL_STATE: AppState = {
+  commune: null,
+  zone: null,
+  zoneData: null,
+  zoneLoad: null,
+  city: null,
+  navigation: INITIAL_NAVIGATION,
+};
 
 export const appState: Store<AppState> = createStore<AppState>({ ...INITIAL_STATE });
 

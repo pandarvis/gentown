@@ -302,6 +302,10 @@ export interface BuiltBridge {
   readonly length: number;
   /** Altitude de scène du dessus du tablier à ses deux bouts. */
   readonly deckEnds: readonly [number, number];
+  /** Axe du tablier (repère local), du premier au dernier point de la chaîne : l'altitude du dessus y est linéaire. */
+  readonly axis: readonly LocalPoint[];
+  /** Demi-largeur praticable du tablier, entre les parapets (m) : la vue piéton y marche. */
+  readonly walkHalfWidth: number;
   readonly piers: readonly BuiltPier[];
   readonly openings: readonly BuiltOpening[];
 }
@@ -488,6 +492,8 @@ export function addBridge(
     structure: design.structure,
     length: L,
     deckEnds: [startY, endY],
+    axis: chain.line,
+    walkHalfWidth: Math.max(0.5, halfWidth - (design.parapet?.thickness ?? 0)),
     piers,
     openings,
   };

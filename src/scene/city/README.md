@@ -11,6 +11,7 @@ const city = buildCity(appState.get().zoneData!); // THREE.Group « ville »
 city.userData.stats;   // triangles au total et par catégorie
 city.userData.extent;  // boîte englobante dans la scène (cadrage de la caméra)
 city.userData.plan;    // ce qui a été construit, ce qui manque (notes en français)
+city.userData.walk;    // sol de la vue piéton : relief, emprises, eau, tabliers (src/scene/navigation/)
 viewer.showCity(city, city.userData.extent);
 ```
 
@@ -86,6 +87,10 @@ couleurs à la place de celles de `PALETTE`.
 - `buildCity.ts` : `buildCity`, `buildCityAsync`, `cityBuildSteps`, `assembleCity`.
 - `plan.ts` : `planCity` (couches selon les sources), sol plat (`flatRelief`, `flatAltitudeOf`).
 - `stats.ts` : comptes de triangles, emprise, ombres des meshes.
+- `walk.ts` : `cityWalkInputs`, le sol de marche de la vue piéton (`userData.walk`) : le
+  relief sur lequel tout est posé (ou le sol plat), les emprises BD TOPO, les plans d'eau
+  (les mêmes que ceux qui creusent le terrain) et les tabliers des ponts (`bridgeList` du
+  groupe « routes »). `null` si son calcul échoue : la vue piéton est alors indisponible.
 - `bindCity.ts` : branchement sur `appState` et sur la vue.
 - `buildState.ts` : `CityBuildState`, l'avancement dans l'état de l'application.
 - `city.fixtures.ts` : `ZoneData` du centre d'Albi pour les tests.
