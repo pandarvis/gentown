@@ -1,6 +1,7 @@
-import { PerspectiveCamera } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CAMERA_DEFAULTS, computeAspect, createCamera, resizeCamera } from './camera';
+import { applyFraming, CAMERA_DEFAULTS, computeAspect, createCamera, resizeCamera, updateClipPlanes } from './camera';
+import { frameExtent } from './framing';
 
 describe('computeAspect', () => {
   it('divise la largeur par la hauteur', () => {
@@ -60,5 +61,47 @@ describe('resizeCamera', () => {
 
     expect(camera.aspect).toBe(1);
     expect(camera.projectionMatrix.elements.every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('applyFraming', () => {
+  const extent = { min: { x: -500, y: 140, z: -500 }, max: { x: 500, y: 250, z: 500 } };
+
+  it('place la caméra, la cible des contrôles, les plans de coupe et les limites du zoom', () => {
+    const camera = createCamera(1600, 900);
+    const controls = { target: new Vector3(), minDistance: 0, maxDistance: 0 };
+    const framing = frameExtent(extent, { fov: camera.fov, aspect: camera.aspect });
+
+    applyFraming(camera, controls, framing);
+
+    expect(camera.position.toArray()).toEqual(framing.position.toArray());
+    expect(controls.target.toArray()).toEqual(framing.target.toArray());
+    expect(controls).toMatchObject({ minDistance: framing.minDistance, maxDistance: framing.maxDistance });
+    expect(camera.near).toBe(framing.near);
+    expect(camera.far).toBe(framing.far);
+    // La caméra regarde la cible.
+    const forward = new Vector3();
+    camera.getWorldDirection(forward);
+    const toTarget = framing.target.clone().sub(camera.position).normalize();
+    expect(forward.dot(toTarget)).toBeCloseTo(1);
+    // La projection a été recalculée.
+    expect(camera.projectionMatrix.elements[14]).toBeCloseTo((-2 * framing.far * framing.near) / (framing.far - framing.near));
+  });
+});
+
+describe('updateClipPlanes', () => {
+  it('suit la distance à la cible et ne recalcule que si un plan change vraiment', () => {
+    const camera = createCamera(800, 600);
+    const target = new Vector3(0, 180, 0);
+    camera.position.set(0, 1180, 1000);
+
+    expect(updateClipPlanes(camera, target, 700)).toBe(true);
+    const far = { near: camera.near, far: camera.far };
+    expect(updateClipPlanes(camera, target, 700)).toBe(false);
+
+    camera.position.set(0, 230, 50); // zoom sur la cathédrale
+    expect(updateClipPlanes(camera, target, 700)).toBe(true);
+    expect(camera.near).toBeLessThan(far.near);
+    expect(camera.far).toBeLessThan(far.far);
   });
 });

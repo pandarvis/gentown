@@ -1,6 +1,7 @@
 import type { ZoneData, ZoneLoadState } from './data/zone/types';
 import type { Commune } from './geo/communes';
 import type { GeoBBox } from './geo/types';
+import type { CityBuildState } from './scene/city/buildState';
 
 export type Listener<T> = (state: T, previous: T) => void;
 
@@ -54,9 +55,14 @@ export interface AppState {
   zoneData: ZoneData | null;
   /** Chargement des données de la zone : avancement par source, erreurs, durée. */
   zoneLoad: ZoneLoadState | null;
+  /**
+   * Construction de la ville 3D à partir de `zoneData` (`bindCityView`, `src/scene/city/`).
+   * `null` tant qu'il n'y a pas de données, et dès que la zone ou la commune change.
+   */
+  city: CityBuildState | null;
 }
 
-export const INITIAL_STATE: AppState = { commune: null, zone: null, zoneData: null, zoneLoad: null };
+export const INITIAL_STATE: AppState = { commune: null, zone: null, zoneData: null, zoneLoad: null, city: null };
 
 export const appState: Store<AppState> = createStore<AppState>({ ...INITIAL_STATE });
 
@@ -69,7 +75,7 @@ export function selectCommune(store: Store<AppState>, commune: Commune | null): 
   const current = store.get();
   if (current.commune === commune) return;
   const sameCommune = current.commune !== null && commune !== null && current.commune.codeInsee === commune.codeInsee;
-  store.set(sameCommune ? { commune } : { commune, zone: null, zoneData: null, zoneLoad: null });
+  store.set(sameCommune ? { commune } : { commune, zone: null, zoneData: null, zoneLoad: null, city: null });
 }
 
 /**
@@ -78,7 +84,7 @@ export function selectCommune(store: Store<AppState>, commune: Commune | null): 
  * par `bindZoneLoading` (`src/data/zone/`), qui suit les changements de zone.
  */
 export function selectZone(store: Store<AppState>, zone: GeoBBox | null): void {
-  store.set({ zone: zone ? { ...zone } : null, zoneData: null, zoneLoad: null });
+  store.set({ zone: zone ? { ...zone } : null, zoneData: null, zoneLoad: null, city: null });
 }
 
 /** Prévient `listener` à chaque fois que les données de la zone changent (ou sont effacées). */

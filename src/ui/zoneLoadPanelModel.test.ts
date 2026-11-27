@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ZoneLoadState } from '../data/zone/types';
-import { formatDuration, sourceText, zoneLoadPanelView } from './zoneLoadPanelModel';
+import { cityLineView, formatDuration, sourceText, zoneLoadPanelView } from './zoneLoadPanelModel';
 
 /** Espace fine insécable des milliers en français. */
 const n = (value: number): string => value.toLocaleString('fr-FR');
@@ -85,5 +85,66 @@ describe('zoneLoadPanelView', () => {
   it('zone impossible : message global', () => {
     const view = zoneLoadPanelView(load({ status: 'erreur', message: 'Impossible de charger les données de cette zone.' }));
     expect(view).toMatchObject({ summary: 'Impossible de charger les données de cette zone.', summaryKind: 'error', canReload: true });
+  });
+});
+
+describe('cityLineView', () => {
+  const base = { startedAt: 0, durationMs: null, notes: [] };
+
+  it('n’affiche rien avant les données', () => {
+    expect(cityLineView(null)).toBeNull();
+  });
+
+  it('affiche « Construction de la ville… » et la couche en cours', () => {
+    expect(cityLineView({ ...base, status: 'construction' })).toEqual({
+      text: 'Construction de la ville…',
+      kind: 'info',
+      busy: true,
+      notes: [],
+    });
+    expect(cityLineView({ ...base, status: 'construction', layer: 'batiments', step: 2, steps: 3 })!.text).toBe(
+      'Construction de la ville… bâtiments (2 sur 3)',
+    );
+    expect(cityLineView({ ...base, status: 'construction', layer: 'terrain', step: 1, steps: 1 })!.text).toBe(
+      'Construction de la ville… relief',
+    );
+  });
+
+  it('donne les triangles et la durée une fois prête, en avertissement si quelque chose manque', () => {
+    expect(cityLineView({ ...base, status: 'prete', durationMs: 840, triangles: 123456 })).toEqual({
+      text: `Ville construite : ${n(123456)} triangles en 840 ms`,
+      kind: 'success',
+      busy: false,
+      notes: [],
+    });
+    const partial = cityLineView({ ...base, status: 'prete', durationMs: 2430, triangles: 10, notes: ['Relief absent : sol plat à 172 m.'] });
+    expect(partial).toMatchObject({ kind: 'warning', notes: ['Relief absent : sol plat à 172 m.'] });
+    expect(partial!.text).toBe('Ville construite : 10 triangles en 2,4 s');
+  });
+
+  it('affiche l’erreur de construction', () => {
+    expect(cityLineView({ ...base, status: 'erreur', durationMs: 5, message: 'Mémoire insuffisante.' })).toMatchObject({
+      text: 'Construction de la ville impossible : Mémoire insuffisante.',
+      kind: 'error',
+      busy: false,
+    });
+  });
+});
+
+describe('zoneLoadPanelView avec la ville', () => {
+  it('ajoute la ligne de la ville et reste occupé pendant la construction', () => {
+    const done = { status: 'termine' as const, count: 1 };
+    const view = zoneLoadPanelView(
+      load({ status: 'termine', durationMs: 35, progress: { batiments: done, osm: done, relief: done } }),
+      { status: 'construction', startedAt: 0, durationMs: null, notes: [] },
+    );
+    expect(view.busy).toBe(true);
+    expect(view.canReload).toBe(true);
+    expect(view.city?.text).toBe('Construction de la ville…');
+  });
+
+  it('sans ville : pas de ligne', () => {
+    expect(zoneLoadPanelView(load()).city).toBeNull();
+    expect(zoneLoadPanelView(null)).toMatchObject({ visible: false, city: null });
   });
 });

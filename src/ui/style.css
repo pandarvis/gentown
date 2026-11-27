@@ -381,6 +381,8 @@ body {
 .zone-load__error[hidden],
 .zone-load__retry[hidden],
 .zone-load__reload[hidden],
+.zone-load__city[hidden],
+.zone-load__city-notes[hidden],
 .data-attributions[hidden] {
   display: none;
 }
@@ -501,4 +503,54 @@ body {
 
 .data-attributions__link {
   color: #1c4fa8;
+}
+
+/* --- Construction de la ville 3D (dans le panneau de chargement) --- */
+
+.zone-load__city {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.4rem 0 0;
+  padding-top: 0.45rem;
+  border-top: 1px solid rgb(0 0 0 / 0.08);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.zone-load__city::before {
+  content: '';
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: #3b8a3e;
+}
+
+.zone-load__city[data-busy='true']::before {
+  background: #2f6fdf;
+  animation: zone-load-pulse 1s ease-in-out infinite alternate;
+}
+
+.zone-load__city[data-kind='warning'] {
+  color: #a35200;
+}
+
+.zone-load__city[data-kind='warning']::before {
+  background: #d98a1f;
+}
+
+.zone-load__city[data-kind='error'] {
+  color: #a3261b;
+}
+
+.zone-load__city[data-kind='error']::before {
+  background: #c0392b;
+}
+
+.zone-load__city-notes {
+  margin: 0.2rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+  color: #5a4a3a;
 }

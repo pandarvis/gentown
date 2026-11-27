@@ -1,0 +1,208 @@
+/**
+ * Assemblage de la ville 3D d'une zone : terrain, bâtiments, routes, eau et végétation,
+ * repeints avec la palette commune.
+ *
+ * Fonctions pures, sans WebGL : elles tournent dans Node (tests). Voir `README.md`.
+ */
+import { Group, type Object3D } from 'three';
+import type { Heightmap } from '../../data/terrain';
+import type { ZoneData } from '../../data/zone/types';
+import { buildBuildings, type BuildBuildingsOptions } from '../buildings';
+import { disposeObject } from '../dispose';
+import { buildGround, type GroundOptions } from '../ground';
+import { applyPalette, type Palette } from '../palette';
+import { buildTerrain, type TerrainMeshOptions } from '../terrain';
+import { CITY_LAYER_LABELS, FLAT_RELIEF_STEP_M, flatRelief, planCity, type CityLayer, type CityPlan } from './plan';
+import { applyShadowFlags, cityStats, sceneExtent, type CityStats, type SceneExtent } from './stats';
+
+/** Nom de l'objet three.js de la ville. */
+export const CITY_NAME = 'ville';
+
+/** Réglages de `buildCity` (tous facultatifs). */
+export interface CityOptions {
+  /** Réglages du terrain (`buildTerrain`). L'emprise par défaut est celle de la zone. */
+  readonly terrain?: TerrainMeshOptions;
+  /** Réglages des bâtiments (`buildBuildings`). */
+  readonly buildings?: BuildBuildingsOptions;
+  /** Réglages des routes, de l'eau et de la végétation (`buildGround`). */
+  readonly ground?: GroundOptions;
+  /** Altitude imposée du sol plat quand le relief manque (m). Voir `flatAltitudeOf`. */
+  readonly flatAltitude?: number;
+  /** Couleurs à la place de celles de `PALETTE` (par catégorie). */
+  readonly palette?: Partial<Palette>;
+}
+
+/** Une couche qui n'a pas pu être construite (la ville s'affiche sans elle). */
+export interface CityFailure {
+  readonly layer: CityLayer;
+  readonly message: string;
+  readonly cause?: unknown;
+}
+
+/** `userData` du groupe de la ville. */
+export interface CityUserData {
+  readonly kind: typeof CITY_NAME;
+  readonly plan: CityPlan;
+  readonly stats: CityStats;
+  /** Couches en échec pendant la construction. */
+  readonly failures: readonly CityFailure[];
+  /** Boîte englobante de la ville dans la scène, `null` si elle est vide. */
+  readonly extent: SceneExtent | null;
+}
+
+export type CityGroup = Group & { userData: CityUserData };
+
+/** Une étape de construction : une couche. */
+export interface CityStep {
+  readonly layer: CityLayer;
+  /** « relief », « bâtiments », « routes, eau et végétation ». */
+  readonly label: string;
+  run(): Object3D;
+}
+
+/** Relief sur lequel tout est posé : le relief réel, ou un sol plat s'il manque. */
+function reliefOf(zoneData: ZoneData, plan: CityPlan): Heightmap {
+  return plan.terrain === 'relief' ? zoneData.terrain! : flatRelief(plan.bounds, plan.flatAltitude!);
+}
+
+/** Étapes de construction de la ville, selon les sources présentes (voir `planCity`). */
+export function cityBuildSteps(
+  zoneData: ZoneData,
+  options: CityOptions = {},
+): { plan: CityPlan; steps: CityStep[] } {
+  const plan = planCity(zoneData, { flatAltitude: options.flatAltitude });
+  const flat = plan.terrain === 'plat';
+  let relief: Heightmap | null = null;
+  const getRelief = (): Heightmap => (relief ??= reliefOf(zoneData, plan));
+
+  const run: Record<CityLayer, () => Object3D> = {
+    terrain: () =>
+      buildTerrain(getRelief(), {
+        bounds: plan.bounds,
+        // Sol plat : un maillage régulier et lâche suffit.
+        ...(flat ? { step: FLAT_RELIEF_STEP_M, refineLevels: 0 } : {}),
+        ...options.terrain,
+      }),
+    // Sol plat : chaque bâtiment est posé dessus, même si son altitude IGN en diffère.
+    batiments: () =>
+      buildBuildings(zoneData.buildings!.buildings, getRelief(), {
+        ...(flat ? { groundTolerance: 0 } : {}),
+        ...options.buildings,
+      }),
+    sol: () => buildGround(zoneData.osm!, getRelief(), options.ground),
+  };
+
+  const steps = plan.layers.map((layer): CityStep => ({ layer, label: CITY_LAYER_LABELS[layer], run: run[layer] }));
+  return { plan, steps };
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Exécute une étape ; une erreur devient un échec de la couche, sans arrêter la ville. */
+function runStep(step: CityStep): Object3D | CityFailure {
+  try {
+    return step.run();
+  } catch (cause) {
+    console.error(`Construction de la ville : échec de la couche « ${step.label} ».`, cause);
+    return { layer: step.layer, message: errorMessage(cause), cause };
+  }
+}
+
+function isFailure(value: Object3D | CityFailure): value is CityFailure {
+  return !(value as Object3D).isObject3D;
+}
+
+/**
+ * Réunit les couches construites dans le groupe « ville » : palette, ombres, comptes et
+ * emprise dans `userData`.
+ */
+export function assembleCity(
+  plan: CityPlan,
+  layers: readonly (Object3D | CityFailure)[],
+  options: Pick<CityOptions, 'palette'> = {},
+): CityGroup {
+  const group = new Group() as CityGroup;
+  group.name = CITY_NAME;
+  const failures: CityFailure[] = [];
+  for (const layer of layers) {
+    if (isFailure(layer)) failures.push(layer);
+    else group.add(layer);
+  }
+  applyPalette(group, options.palette);
+  applyShadowFlags(group);
+  group.updateMatrixWorld(true);
+  group.userData = { kind: CITY_NAME, plan, stats: cityStats(group), failures, extent: sceneExtent(group) };
+  return group;
+}
+
+/**
+ * Construit la ville 3D d'une zone : un groupe « ville » avec le terrain, les bâtiments
+ * et le sol OSM, aux couleurs de la palette.
+ *
+ * Tolère les échecs partiels : une source absente (voir `planCity`) ou une couche qui
+ * lève une erreur ne fait que manquer ; sans relief, tout est posé sur un sol plat.
+ */
+export function buildCity(zoneData: ZoneData, options: CityOptions = {}): CityGroup {
+  const { plan, steps } = cityBuildSteps(zoneData, options);
+  return assembleCity(plan, steps.map(runStep), options);
+}
+
+/** Crochets de `buildCityAsync`. */
+export interface BuildCityHooks {
+  /** Appelé avant chaque couche (`index` à partir de 0). */
+  onStep?(step: CityStep, index: number, count: number): void;
+  /**
+   * Rend la main au navigateur avant chaque couche, pour qu'il affiche l'état et la
+   * progression. Par défaut : une image (`requestAnimationFrame`), puis une tâche.
+   */
+  pause?(): Promise<void>;
+  /** Annule la construction (la promesse est rompue par une `AbortError`). */
+  signal?: AbortSignal;
+}
+
+/** Laisse le navigateur peindre une image avant de reprendre. */
+export function nextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    const later = (): void => void setTimeout(resolve, 0);
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(later);
+    else later();
+  });
+}
+
+function abortError(): DOMException {
+  return new DOMException('Construction de la ville annulée.', 'AbortError');
+}
+
+/**
+ * Comme `buildCity`, couche par couche, en rendant la main au navigateur entre deux
+ * couches : l'interface affiche « Construction de la ville… » sans se figer d'un bloc.
+ * En cas d'annulation, ce qui a déjà été construit est libéré.
+ */
+export async function buildCityAsync(
+  zoneData: ZoneData,
+  options: CityOptions = {},
+  hooks: BuildCityHooks = {},
+): Promise<CityGroup> {
+  const pause = hooks.pause ?? nextFrame;
+  const { plan, steps } = cityBuildSteps(zoneData, options);
+  const built: (Object3D | CityFailure)[] = [];
+  const release = (): void => {
+    for (const layer of built) if (!isFailure(layer)) disposeObject(layer);
+  };
+  for (const [index, step] of steps.entries()) {
+    hooks.onStep?.(step, index, steps.length);
+    await pause();
+    if (hooks.signal?.aborted) {
+      release();
+      throw abortError();
+    }
+    built.push(runStep(step));
+  }
+  if (hooks.signal?.aborted) {
+    release();
+    throw abortError();
+  }
+  return assembleCity(plan, built, options);
+}

@@ -61,7 +61,7 @@ const castres: Commune = { ...albi, nom: 'Castres', codeInsee: '81065', codesPos
 
 describe('selectCommune / selectZone', () => {
   it("part sans commune ni zone", () => {
-    expect(INITIAL_STATE).toEqual({ commune: null, zone: null, zoneData: null, zoneLoad: null });
+    expect(INITIAL_STATE).toEqual({ commune: null, zone: null, zoneData: null, zoneLoad: null, city: null });
   });
 
   it('enregistre la zone validée (copie de l’emprise)', () => {

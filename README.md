@@ -60,6 +60,18 @@ montre l'avancement de chaque source (« Bâtiments… 2 105 trouvés », « Rel
 
 Détails et mesures : `src/data/zone/README.md`.
 
+### La ville en 3D
+
+Dès que les données sont là, la ville apparaît en 3D low poly dans la vue, cadrée en vue
+plongeante (nord en haut) : relief, bâtiments (maisons en bois clair, immeubles en chêne,
+monuments couleur brique), routes, eau et végétation, avec le soleil et ses ombres.
+Le panneau affiche « Construction de la ville… » puis le nombre de triangles. Clic gauche
+pour tourner, molette pour zoomer, clic droit pour se déplacer. Une autre zone ou une autre
+commune remplace la ville (la mémoire de la précédente est libérée). Si une source manque,
+la ville s'affiche sans elle (sans relief : sur un sol plat), et le panneau le signale.
+
+Détails, réglages et mesures : `src/scene/city/README.md`.
+
 ## Tester et construire
 
 ```sh
@@ -72,7 +84,9 @@ Mayhem vérifie chaque travail avec `npm ci`, `npm test` et `npm run build` (voi
 
 ## Organisation du code
 
-- `src/scene/` : rendu 3D (scène, caméra, vue three.js).
+- `src/scene/` : rendu 3D : vue three.js, caméra et cadrage, palette des couleurs
+  (`palette.ts`), terrain (`terrain/`), bâtiments (`buildings/`), routes, eau et végétation
+  (`ground/`), et leur assemblage en ville (`city/`).
 - `src/geo/` : géographie (géocodage, coordonnées, choix de la zone).
 - `src/data/` : données de la zone : bâtiments (`buildings/`), OpenStreetMap (`osm/`),
   relief (`terrain/`), et leur chargement commun avec cache et progression (`zone/`).

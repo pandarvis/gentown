@@ -11,8 +11,8 @@ const group = buildBuildings(buildings, zoneData.terrain, { simplifyTolerance: 0
 scene.add(group);
 ```
 
-Fonction pure : ni DOM ni WebGL, elle tourne dans Node (tests). Le branchement dans la
-vue viendra dans un ticket suivant.
+Fonction pure : ni DOM ni WebGL, elle tourne dans Node (tests). Les bâtiments sont
+assemblés dans la vue par `src/scene/city/`.
 
 ## Fichiers
 
@@ -78,8 +78,8 @@ Chaque mesh suit la convention commune des objets 3D de gentown :
   ce sont des volumes utilitaires, plus proches d'un bâtiment d'activité que d'une maison
   ou d'un monument (`SCENE_CATEGORY_OF`, modifiable par `options.categoryOf`) ;
 - `userData.source` : `'batiments'` (la source `ZoneSource` du chargement de la zone) ;
-- matériau `MeshStandardMaterial` avec `flatShading: true`, couleur provisoire
-  `BUILDING_COLORS[category]` (la palette sera centralisée plus tard).
+- matériau `MeshStandardMaterial` avec `flatShading: true`, couleur
+  `BUILDING_COLORS[category]`, tirée de la palette centralisée (`src/scene/palette.ts`).
 
 Géométrie non indexée (chaque triangle a ses trois sommets) avec, en plus de `position`
 et `normal` :

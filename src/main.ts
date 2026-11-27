@@ -1,6 +1,7 @@
 import { bindZoneLoading, createIndexedDbStorage, createZoneCache } from './data/zone';
 import { completeCommune, searchCommunes } from './geo/communes';
-import { createViewer } from './scene/viewer';
+import { bindCityView } from './scene/city';
+import { createViewer, type Viewer } from './scene/viewer';
 import { appState, selectCommune } from './state';
 import { mountCommuneSearch } from './ui/communeSearch';
 import { showMessage } from './ui/message';
@@ -12,8 +13,9 @@ if (!container) {
   throw new Error('Élément #app introuvable dans index.html.');
 }
 
+let viewer: Viewer | null = null;
 try {
-  createViewer(container);
+  viewer = createViewer(container);
 } catch (error) {
   console.error(error);
   showMessage(
@@ -47,8 +49,13 @@ mountZoneLoadPanel(document.body, {
   onReload: () => zoneLoading.reload(),
 });
 
+// Ville 3D : construite dès que les données de la zone arrivent (« Construction de la
+// ville… » dans le panneau), affichée et cadrée dans la vue ; remplacée (mémoire libérée)
+// quand la zone ou la commune change.
+const cityView = bindCityView({ store: appState, display: viewer });
+
 // En développement seulement : l'état est lisible depuis la console du navigateur
-// (par exemple `gentown.appState.get().zoneData`).
+// (par exemple `gentown.appState.get().zoneData`, `gentown.viewer.renderInfo()`).
 if (import.meta.env.DEV) {
-  Object.assign(window, { gentown: { appState, zoneLoading, zoneCache } });
+  Object.assign(window, { gentown: { appState, zoneLoading, zoneCache, viewer, cityView } });
 }

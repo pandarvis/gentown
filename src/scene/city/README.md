@@ -1,0 +1,89 @@
+# src/scene/city
+
+La ville 3D low poly d'une zone : terrain (`src/scene/terrain/`), bâtiments
+(`src/scene/buildings/`), routes, eau et végétation (`src/scene/ground/`) assemblés dans
+un seul groupe, aux couleurs de la palette commune (`src/scene/palette.ts`).
+
+```ts
+import { buildCity } from './scene/city';
+
+const city = buildCity(appState.get().zoneData!); // THREE.Group « ville »
+city.userData.stats;   // triangles au total et par catégorie
+city.userData.extent;  // boîte englobante dans la scène (cadrage de la caméra)
+city.userData.plan;    // ce qui a été construit, ce qui manque (notes en français)
+viewer.showCity(city, city.userData.extent);
+```
+
+Fonctions pures : ni DOM ni WebGL, elles tournent dans Node (tests).
+
+## Dans l'application
+
+`bindCityView({ store: appState, display: viewer })` (appelé dans `src/main.ts`) :
+
+- à chaque nouveau `zoneData`, construit la ville **couche par couche** (`buildCityAsync`),
+  en rendant la main au navigateur entre deux couches : le panneau de chargement affiche
+  « Construction de la ville… relief (1 sur 3) », puis « bâtiments », puis « routes, eau et
+  végétation », puis « Ville construite : 71 274 triangles en 0,1 s » ;
+- l'affiche dans la vue (`viewer.showCity`) : le sol de démonstration et la grille sont
+  retirés, la ville précédente est retirée et sa mémoire libérée, le soleil et la caméra
+  sont réglés sur l'emprise de la ville ;
+- quand `zoneData` repasse à `null` (autre zone, autre commune), retire la ville et libère
+  sa mémoire (`dispose` des géométries et matériaux, `src/scene/dispose.ts`) ;
+- une construction dépassée (zone changée entre-temps) est annulée et libérée ;
+- l'avancement est dans `appState.city` (`CityBuildState`).
+
+## Échec partiel (`planCity`)
+
+| Source absente | Ce qui s'affiche |
+| -------------- | ---------------- |
+| relief (échec, ou grille sans aucune donnée) | **sol plat** à l'altitude médiane des sols IGN des bâtiments (`flatAltitudeOf`), sinon à `DEFAULT_FLAT_ALTITUDE_M` = **0 m** ; bâtiments et sol OSM posés dessus (`groundTolerance: 0` : tous sur le sol plat) |
+| bâtiments | terrain et sol OSM |
+| OpenStreetMap | terrain et bâtiments |
+
+Une couche qui lève une erreur pendant sa construction manque aussi, sans arrêter les
+autres : elle est notée dans `userData.failures` (et dans le panneau). Les notes
+(« Relief absent : sol plat à 172 m. ») s'affichent sous « Ville construite ».
+
+## Réglages (`CityOptions`)
+
+`terrain`, `buildings`, `ground` : réglages de chaque module (l'emprise du terrain est par
+défaut celle de la zone) ; `flatAltitude` : altitude imposée du sol plat ; `palette` :
+couleurs à la place de celles de `PALETTE`.
+
+## Palette, ombres, cadrage
+
+- **Palette** (`src/scene/palette.ts`) : une couleur par catégorie, tons de bois clair
+  (maison) à merisier (monument), relief sable, végétation sauge, eau bleu ardoise, routes
+  pierre ; troncs en bois foncé (`PALETTE_KIND_COLORS`). `applyPalette` repeint tout le
+  groupe d'après `userData.category`. Les constantes des modules (`TERRAIN_COLOR`,
+  `BUILDING_COLORS`, `GROUND_COLORS`, `TREE_TRUNK_COLOR`) en sont tirées.
+- **Ombres** (`applyShadowFlags`) : tout reçoit les ombres ; seuls les bâtiments, arbres
+  et ponts en portent (le terrain et les surfaces drapées n'en portent pas : acné d'ombre).
+  Soleil directionnel au sud-ouest, 48° de hauteur, carte d'ombres 2048² calée sur la
+  sphère de la ville (`sunRig`, `src/scene/framing.ts`), plus une lumière d'ambiance
+  ciel / sol (`LIGHTING`, `src/scene/createScene.ts`).
+- **Cadrage** (`frameExtent`, `src/scene/framing.ts`) : vue plongeante à 42°, depuis le
+  sud-sud-est (nord en haut de l'écran), assez loin pour que les huit coins de la boîte
+  tiennent dans l'image, cible recalée pour centrer la ville malgré la perspective.
+  Le plan proche suit la distance à la cible (`clipPlanes` : distance / 200) pour garder
+  la précision de profondeur (routes à 30 cm du terrain) de loin comme de près.
+
+## Fichiers
+
+- `buildCity.ts` : `buildCity`, `buildCityAsync`, `cityBuildSteps`, `assembleCity`.
+- `plan.ts` : `planCity` (couches selon les sources), sol plat (`flatRelief`, `flatAltitudeOf`).
+- `stats.ts` : comptes de triangles, emprise, ombres des meshes.
+- `bindCity.ts` : branchement sur `appState` et sur la vue.
+- `buildState.ts` : `CityBuildState`, l'avancement dans l'état de l'application.
+- `city.fixtures.ts` : `ZoneData` du centre d'Albi pour les tests.
+
+## Mesures (27/11/2026, Chrome, `npm run dev`, NVIDIA RTX 2080, fenêtre 1400 × 850)
+
+| Zone | Triangles | Construction | Images / s |
+| ---- | --------- | ------------ | ---------- |
+| Zone proposée au centre d'Albi (1 km × 1 km) | 48 040 | 133 ms | 60 |
+| Centre historique (2.1364, 43.924 → 2.1488, 43.933) | 71 274 | 96 à 141 ms | 60 |
+| Centre d'Albi 3 km × 3 km | 438 170 (698 000 dessinés avec la passe d'ombres) | 438 ms | 60, rotation comprise |
+
+60 images / s est la limite de l'écran (synchronisation verticale). Mémoire graphique
+stable d'une zone à l'autre (11 géométries pour une ville, aucune accumulation).

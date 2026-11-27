@@ -1,4 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three';
+import { clipPlanes, type CameraFraming } from './framing';
 
 /** Réglages par défaut de la caméra. Unité de la scène : le mètre. */
 export const CAMERA_DEFAULTS = {
@@ -39,4 +40,41 @@ export function createCamera(width: number, height: number): PerspectiveCamera {
 export function resizeCamera(camera: PerspectiveCamera, width: number, height: number): void {
   camera.aspect = computeAspect(width, height);
   camera.updateProjectionMatrix();
+}
+
+/** Ce que `applyFraming` règle sur les contrôles de la souris (OrbitControls). */
+export interface FramedControls {
+  readonly target: Vector3;
+  minDistance: number;
+  maxDistance: number;
+}
+
+/**
+ * Place la caméra et les contrôles selon un cadrage (`frameExtent`) : position, cible,
+ * plans de coupe et limites du zoom. Pur : ni DOM ni WebGL.
+ */
+export function applyFraming(camera: PerspectiveCamera, controls: FramedControls, framing: CameraFraming): void {
+  camera.position.copy(framing.position);
+  controls.target.copy(framing.target);
+  controls.minDistance = framing.minDistance;
+  controls.maxDistance = framing.maxDistance;
+  camera.near = framing.near;
+  camera.far = framing.far;
+  camera.lookAt(framing.target);
+  camera.updateProjectionMatrix();
+}
+
+/**
+ * Adapte les plans de coupe à la distance actuelle entre la caméra et sa cible
+ * (`clipPlanes`), pour une ville de rayon `radius` m. Ne recalcule la projection que si
+ * un plan change de plus de 5 %. Renvoie vrai si la projection a changé.
+ */
+export function updateClipPlanes(camera: PerspectiveCamera, target: Vector3, radius: number): boolean {
+  const { near, far } = clipPlanes(camera.position.distanceTo(target), radius);
+  const changed = (a: number, b: number): boolean => Math.abs(a - b) > 0.05 * Math.max(a, b);
+  if (!changed(camera.near, near) && !changed(camera.far, far)) return false;
+  camera.near = near;
+  camera.far = far;
+  camera.updateProjectionMatrix();
+  return true;
 }
