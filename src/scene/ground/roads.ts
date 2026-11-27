@@ -4,28 +4,34 @@
  * - Le tracé est simplifié (`simplifyTolerance`), puis redécoupé tous les
  *   `drapeSpacing` mètres : chaque bord du ruban suit le relief, échantillonné à ses
  *   propres sommets, surélevé de `offsets.route` (anti-scintillement).
- * - Ponts (`bridge`) : tablier droit, sans drapage, dont l'altitude varie linéairement
- *   entre celles du relief à ses deux extrémités (les culées) ; il ne plonge donc pas
- *   dans la rivière. Flancs de `bridgeThickness` mètres sous le tablier.
+ * - Ponts (`bridge`) : voir `bridges.ts`. Tablier fermé, droit en altitude entre les
+ *   deux bouts du pont (à l'altitude des routes qui y arrivent), piles jusqu'au fond,
+ *   arches pour les ponts en maçonnerie. Le Pont-Vieux d'Albi (`pontVieux.ts`) a son
+ *   propre modèle, en catégorie `monument`.
  * - Tunnels : ignorés (souterrains, invisibles en vue de dessus).
  * - Jonctions simples : les rubans se recouvrent aux carrefours, sans raccord exact.
  *
- * Toutes les routes sont fusionnées en un mesh « routes », tous les ponts en un mesh
- * « ponts » (catégorie `route` pour les deux).
+ * Toutes les routes sont fusionnées en un mesh « routes », tous les ponts ordinaires
+ * (tablier, piles, arches) en un mesh « ponts » (catégorie `route` pour les deux), le
+ * Pont-Vieux en un mesh « pont-vieux » (catégorie `monument`).
  */
 import { Group } from 'three';
 import type { OsmRoad } from '../../data/osm/types';
-import { localToScene, type ScenePoint } from '../../geo/sceneAxes';
+import { localToScene } from '../../geo/sceneAxes';
 import type { LocalPoint } from '../../geo/types';
+import { addBridge, bridgeDesignOf, chainBridges, createBridgeBed, type BuiltBridge } from './bridges';
 import { createGroundMesh, TriangleBuffer } from './mesh';
 import { MIN_RIBBON_WIDTH, resolveGroundOptions, type GroundOptions, type GroundRelief } from './options';
+import { isPontVieux, PONT_VIEUX_ALBI, pontVieuxDesign } from './pontVieux';
 import { createGroundSampler, type GroundSampler } from './relief';
-import { cumulativeLengths, densifyLine, ribbonSections, type RibbonSection } from './shapes';
+import { densifyLine, ribbonSections, type RibbonSection } from './shapes';
 import { simplifyLine } from './simplify';
+import type { WaterPlane } from './water';
 
 /** Statistiques posées dans `userData` du groupe des routes. */
 export interface RoadsStats {
   readonly roads: number;
+  /** Chemins OSM de pont construits (Pont-Vieux compris). */
   readonly bridges: number;
   /** Tunnels et tracés trop courts, non construits. */
   readonly skipped: number;
@@ -49,12 +55,6 @@ function addRibbon(
   }
 }
 
-/** Direction de scène d'une normale locale (horizontale). */
-function sceneDirection(n: LocalPoint, sign: 1 | -1): ScenePoint {
-  const p = localToScene({ x: n.x * sign, y: n.y * sign });
-  return { x: p.x, y: 0, z: p.z };
-}
-
 /** Ruban drapé : chaque sommet est posé sur le relief, plus la surélévation. */
 export function addDrapedRibbon(
   line: readonly LocalPoint[],
@@ -72,57 +72,20 @@ export function addDrapedRibbon(
   addRibbon(sections, altitudes, out);
 }
 
-/** Tablier de pont : altitude linéaire entre les deux extrémités, flancs dessous. */
-export function addBridgeDeck(
-  line: readonly LocalPoint[],
-  width: number,
-  sampler: GroundSampler,
-  offset: number,
-  thickness: number,
-  out: TriangleBuffer,
-): void {
-  const first = line[0]!;
-  const last = line[line.length - 1]!;
-  const start = sampler.groundY(first.x, first.y) + offset;
-  const end = sampler.groundY(last.x, last.y) + offset;
-  const lengths = cumulativeLengths(line);
-  const total = lengths[lengths.length - 1]!;
-  const deck = lengths.map((d) => (total > 0 ? start + ((end - start) * d) / total : start));
-
-  const sections = ribbonSections(line, width / 2);
-  addRibbon(
-    sections,
-    deck.map((h) => ({ left: h, right: h })),
-    out,
-  );
-
-  if (thickness <= 0) return;
-  for (let i = 0; i + 1 < sections.length; i++) {
-    const s0 = sections[i]!;
-    const s1 = sections[i + 1]!;
-    const h0 = deck[i]!;
-    const h1 = deck[i + 1]!;
-    for (const side of ['left', 'right'] as const) {
-      const facing = sceneDirection(s0.normal, side === 'left' ? 1 : -1);
-      out.addQuad(
-        localToScene(s0[side], h0),
-        localToScene(s1[side], h1),
-        localToScene(s1[side], h1 - thickness),
-        localToScene(s0[side], h0 - thickness),
-        facing,
-      );
-    }
-  }
-}
-
 /**
- * Construit les routes : un groupe « routes » avec au plus deux meshes fusionnés
- * (« routes » drapées et « ponts »), catégorie `route`.
+ * Construit les routes : un groupe « routes » avec au plus trois meshes fusionnés
+ * (« routes » drapées et « ponts », catégorie `route` ; « pont-vieux », catégorie
+ * `monument`).
+ *
+ * `water` : plans d'eau de la zone (`waterPlanes`), pour descendre les piles jusqu'au
+ * lit de la rivière ; sans eux, les piles descendent jusqu'au relief.
+ * `userData.bridgeList` : un résumé par pont construit (`BuiltBridge`).
  */
 export function buildRoads(
   roads: readonly OsmRoad[],
   relief: GroundRelief | null,
   options: GroundOptions = {},
+  water: readonly WaterPlane[] = [],
 ): Group {
   const resolved = resolveGroundOptions(relief, options);
   const sampler = createGroundSampler(relief, resolved);
@@ -130,8 +93,9 @@ export function buildRoads(
 
   const draped = new TriangleBuffer();
   const bridges = new TriangleBuffer();
+  const monument = new TriangleBuffer();
+  const bridgeItems: { road: OsmRoad; line: LocalPoint[]; width: number }[] = [];
   let roadCount = 0;
-  let bridgeCount = 0;
   let skipped = 0;
 
   for (const road of roads) {
@@ -142,23 +106,44 @@ export function buildRoads(
     }
     const width = Math.max(road.width, MIN_RIBBON_WIDTH);
     if (road.bridge) {
-      addBridgeDeck(line, width, sampler, offset, resolved.bridgeThickness, bridges);
-      bridgeCount++;
+      bridgeItems.push({ road, line, width });
     } else {
       addDrapedRibbon(line, width, sampler, offset, draped);
       roadCount++;
     }
   }
 
+  const bed = createBridgeBed(sampler, water);
+  const bridgeList: BuiltBridge[] = [];
+  let ordinary = 0;
+  let pontVieux = 0;
+  for (const chain of chainBridges(bridgeItems)) {
+    const famous = chain.pieces.some((p) => isPontVieux(p.road, options.geoFrame));
+    const design = famous ? pontVieuxDesign(chain) : bridgeDesignOf(chain, resolved.bridgeThickness);
+    const built = addBridge(chain, design, sampler, bed, offset, famous ? monument : bridges);
+    bridgeList.push(famous ? { ...built, monument: PONT_VIEUX_ALBI.label } : built);
+    if (famous) pontVieux += chain.pieces.length;
+    else ordinary += chain.pieces.length;
+  }
+
   const group = new Group();
   group.name = 'routes';
-  const stats: RoadsStats = { roads: roadCount, bridges: bridgeCount, skipped };
-  group.userData = { category: 'route', source: 'osm', ...stats };
+  const stats: RoadsStats = { roads: roadCount, bridges: bridgeItems.length, skipped };
+  group.userData = { category: 'route', source: 'osm', ...stats, bridgeList };
   for (const mesh of [
     createGroundMesh(draped, 'route', 'routes', roadCount),
-    createGroundMesh(bridges, 'route', 'ponts', bridgeCount),
+    createGroundMesh(bridges, 'route', 'ponts', ordinary),
+    createGroundMesh(monument, 'monument', 'pont-vieux', pontVieux),
   ]) {
     if (mesh) group.add(mesh);
+  }
+  const vieux = group.getObjectByName('monument-pont-vieux');
+  if (vieux) {
+    Object.assign(vieux.userData, {
+      monument: PONT_VIEUX_ALBI.label,
+      wikidata: PONT_VIEUX_ALBI.wikidata,
+      refMhs: PONT_VIEUX_ALBI.refMhs,
+    });
   }
   return group;
 }

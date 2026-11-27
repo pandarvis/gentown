@@ -1,7 +1,8 @@
 /**
  * Accumulation de triangles et création des meshes, selon la convention commune à tous
  * les objets 3D de gentown :
- * - `userData.category` : catégorie SVG (`'route' | 'eau' | 'vegetation'` ici) ;
+ * - `userData.category` : catégorie SVG (`'route' | 'eau' | 'vegetation'` ici, et
+ *   `'monument'` pour le Pont-Vieux d'Albi) ;
  * - `userData.source` : source des données (`'osm'` ici, comme `ZoneSource`) ;
  * - matériau `MeshStandardMaterial` avec `flatShading: true` et la couleur de la
  *   catégorie (`GROUND_COLORS`, tirée de la palette centralisée `src/scene/palette.ts`).
@@ -13,6 +14,12 @@ import { BufferGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial } fr
 import type { ScenePoint } from '../../geo/sceneAxes';
 import { PALETTE, PALETTE_KIND_COLORS } from '../palette';
 import type { GroundCategory } from './options';
+
+/**
+ * Catégories des meshes de ce dossier : celles du sol, plus `monument` pour un pont
+ * remarquable (le Pont-Vieux d'Albi, voir `pontVieux.ts`).
+ */
+export type GroundMeshCategory = GroundCategory | 'monument';
 
 /** Couleurs par défaut par catégorie, tirées de la palette centralisée (`src/scene/palette.ts`). */
 export const GROUND_COLORS: Readonly<Record<GroundCategory, number>> = {
@@ -29,7 +36,7 @@ export const GROUND_SOURCE = 'osm';
 
 /** Données portées par chaque mesh du sol. */
 export interface GroundMeshUserData {
-  readonly category: GroundCategory;
+  readonly category: GroundMeshCategory;
   readonly source: typeof GROUND_SOURCE;
   /** Sous-type construit : « routes », « ponts », « surfaces », « cours-d-eau », « arbres »… */
   readonly kind: string;
@@ -94,7 +101,10 @@ export class TriangleBuffer {
 export const UP: ScenePoint = { x: 0, y: 1, z: 0 };
 
 /** Matériau de la catégorie (couleur de la palette, facettes planes). */
-export function groundMaterial(category: GroundCategory, color: number = GROUND_COLORS[category]): MeshStandardMaterial {
+export function groundMaterial(
+  category: GroundMeshCategory,
+  color: number = category === 'monument' ? PALETTE.monument : GROUND_COLORS[category],
+): MeshStandardMaterial {
   return new MeshStandardMaterial({ color, flatShading: true });
 }
 
@@ -104,7 +114,7 @@ export function groundMaterial(category: GroundCategory, color: number = GROUND_
  */
 export function createGroundMesh(
   triangles: TriangleBuffer,
-  category: GroundCategory,
+  category: GroundMeshCategory,
   kind: string,
   featureCount: number,
   color?: number,

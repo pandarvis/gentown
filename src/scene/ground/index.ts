@@ -7,7 +7,26 @@ export { buildGround } from './buildGround';
 export { buildRoads, type RoadsStats } from './roads';
 export { buildWater, waterLevelOf, waterPlanes, type WaterLevel, type WaterPlane } from './water';
 export { buildVegetation, DEFAULT_TREE_HEIGHT, TREE_HEIGHT_RANGE } from './vegetation';
-export { GROUND_COLORS, GROUND_SOURCE, TREE_TRUNK_COLOR, type GroundMeshUserData } from './mesh';
+export {
+  BEAM_SPAN_M,
+  bridgeDesignOf,
+  isMasonryBridge,
+  MASONRY_SPAN_M,
+  type BridgeDesign,
+  type BridgeStructure,
+  type BuiltBridge,
+  type BuiltOpening,
+  type BuiltPier,
+} from './bridges';
+export { isPontVieux, PONT_VIEUX_ALBI, PONT_VIEUX_DIMENSIONS, type GeoLocator } from './pontVieux';
+export { archProfile, type ArchShape } from './solids';
+export {
+  GROUND_COLORS,
+  GROUND_SOURCE,
+  TREE_TRUNK_COLOR,
+  type GroundMeshCategory,
+  type GroundMeshUserData,
+} from './mesh';
 export {
   DEFAULT_BRIDGE_THICKNESS,
   DEFAULT_DRAPE_SPACING,
