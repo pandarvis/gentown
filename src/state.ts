@@ -2,6 +2,8 @@ import type { ZoneData, ZoneLoadState } from './data/zone/types';
 import type { Commune } from './geo/communes';
 import type { GeoBBox } from './geo/types';
 import type { CityBuildState } from './scene/city/buildState';
+import type { ExportFrame } from './scene/exportFrame/exportFrame';
+import { INITIAL_FRAMING, type FramingState } from './scene/exportFrame/settings';
 import { INITIAL_NAVIGATION, type NavigationState } from './scene/navigation/settings';
 
 export type Listener<T> = (state: T, previous: T) => void;
@@ -67,6 +69,17 @@ export interface AppState {
    * (`src/scene/navigation/`) par `src/main.ts`.
    */
   navigation: NavigationState;
+  /**
+   * Mode « Cadrer » : actif ou non, format de la pièce, projection (perspective ou
+   * orthographique). Piloté par le panneau de cadrage (`src/ui/framingPanel.ts`).
+   */
+  framing: FramingState;
+  /**
+   * Cadrage validé (« Valider le cadrage ») : la caméra, la projection, le format physique
+   * et la zone de la vue à exporter en SVG. Contrat : `src/scene/exportFrame/README.md`.
+   * `null` tant que rien n'est validé, et dès que la zone ou la commune change.
+   */
+  exportFrame: ExportFrame | null;
 }
 
 export const INITIAL_STATE: AppState = {
@@ -76,6 +89,8 @@ export const INITIAL_STATE: AppState = {
   zoneLoad: null,
   city: null,
   navigation: INITIAL_NAVIGATION,
+  framing: INITIAL_FRAMING,
+  exportFrame: null,
 };
 
 export const appState: Store<AppState> = createStore<AppState>({ ...INITIAL_STATE });
@@ -89,7 +104,16 @@ export function selectCommune(store: Store<AppState>, commune: Commune | null): 
   const current = store.get();
   if (current.commune === commune) return;
   const sameCommune = current.commune !== null && commune !== null && current.commune.codeInsee === commune.codeInsee;
-  store.set(sameCommune ? { commune } : { commune, zone: null, zoneData: null, zoneLoad: null, city: null });
+  store.set(
+    sameCommune
+      ? { commune }
+      : { commune, zone: null, zoneData: null, zoneLoad: null, city: null, ...leaveFraming(current.framing) },
+  );
+}
+
+/** Le cadrage n'a plus de sens dans une autre zone : mode « Cadrer » quitté, cadrage validé effacé. */
+function leaveFraming(framing: FramingState): Pick<AppState, 'framing' | 'exportFrame'> {
+  return { framing: framing.active ? { ...framing, active: false } : framing, exportFrame: null };
 }
 
 /**
@@ -98,7 +122,13 @@ export function selectCommune(store: Store<AppState>, commune: Commune | null): 
  * par `bindZoneLoading` (`src/data/zone/`), qui suit les changements de zone.
  */
 export function selectZone(store: Store<AppState>, zone: GeoBBox | null): void {
-  store.set({ zone: zone ? { ...zone } : null, zoneData: null, zoneLoad: null, city: null });
+  store.set({
+    zone: zone ? { ...zone } : null,
+    zoneData: null,
+    zoneLoad: null,
+    city: null,
+    ...leaveFraming(store.get().framing),
+  });
 }
 
 /** Prévient `listener` à chaque fois que les données de la zone changent (ou sont effacées). */

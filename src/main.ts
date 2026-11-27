@@ -4,6 +4,7 @@ import { bindCityView } from './scene/city';
 import { createViewer, type Viewer } from './scene/viewer';
 import { appState, selectCommune } from './state';
 import { mountCommuneSearch } from './ui/communeSearch';
+import { mountFramingPanel } from './ui/framingPanel';
 import { showMessage } from './ui/message';
 import { mountNavigationPanel } from './ui/navigationPanel';
 import { mountZoneLoadPanel } from './ui/zoneLoadPanel';
@@ -62,6 +63,9 @@ if (viewer) {
   appState.set({ navigation: navigation.state() });
   navigation.subscribe((navigationState) => appState.set({ navigation: navigationState }));
   mountNavigationPanel(document.body, { store: appState, navigation });
+  // Mode « Cadrer » : cadre de la pièce, format, projection, validation (`appState.exportFrame`),
+  // vues enregistrées (`localStorage`, par zone).
+  mountFramingPanel(document.body, { store: appState, viewer });
 }
 
 // En développement seulement : l'état est lisible depuis la console du navigateur

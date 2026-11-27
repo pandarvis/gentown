@@ -95,6 +95,23 @@ Le passage d'une vue à l'autre est une courte animation, immédiate si le syst�
 de réduire les animations. L'aide des commandes s'affiche au-dessus des boutons (« ? » pour
 la montrer ou la masquer). Détails : `src/scene/navigation/README.md`.
 
+### Cadrer la vue à fabriquer
+
+« Cadrer la vue », dans la barre du bas, affiche par-dessus la ville le cadre exact de la
+pièce (hors du cadre assombri) ; on continue de se déplacer (ciel ou piéton) pour ajuster
+la vue à travers lui. Le panneau de gauche règle :
+
+- le **format** : A4 ou A3 en portrait ou en paysage, carré (30 × 30 cm), ou les
+  dimensions de la pièce en centimètres ;
+- la **projection** : perspective (la vue telle qu'on la voit) ou orthographique (sans point
+  de fuite, comme une maquette), sans perdre le point de vue ;
+- le rappel de l'**échelle** au centre de la vue (« 1 cm ≈ 17 m (1:1 700) »).
+
+« Valider le cadrage » enregistre la vue à exporter dans `appState.exportFrame` (caméra,
+projection, format physique, zone, date). « Enregistrer cette vue » la garde sous un nom
+(navigateur, par zone) pour y revenir plus tard. Détails et contrat de l'export :
+`src/scene/exportFrame/README.md`.
+
 ## Tester et construire
 
 ```sh
@@ -110,13 +127,14 @@ Mayhem vérifie chaque travail avec `npm ci`, `npm test` et `npm run build` (voi
 - `src/scene/` : rendu 3D : vue three.js, caméra et cadrage, palette des couleurs
   (`palette.ts`), terrain (`terrain/`), bâtiments (`buildings/`), routes, eau et végétation
   (`ground/`), monuments détaillés (`monuments/`), leur assemblage en ville (`city/`) et
-  la navigation, vue du ciel et vue piéton (`navigation/`).
+  la navigation, vue du ciel et vue piéton (`navigation/`), le cadrage de la vue à exporter
+  (`exportFrame/`).
 - `src/geo/` : géographie (géocodage, coordonnées, choix de la zone).
 - `src/data/` : données de la zone : bâtiments (`buildings/`), OpenStreetMap (`osm/`),
   relief (`terrain/`), et leur chargement commun avec cache et progression (`zone/`).
 - `src/ui/` : interface (styles, messages, recherche de commune, carte 2D du choix de la zone).
 - `src/state.ts` : état de l'application (commune choisie, zone validée, données de la zone
-  et avancement de leur chargement), observable par abonnement.
+  et avancement de leur chargement, navigation, cadrage), observable par abonnement.
 - `src/main.ts` : point d'entrée de la page.
 
 Les tests sont à côté du code, en `*.test.ts`.

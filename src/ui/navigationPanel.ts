@@ -1,5 +1,6 @@
 import type { NavigationController } from '../scene/navigation/controller';
 import type { AppState, Store } from '../state';
+import { framingButtonView } from './framingPanelModel';
 import {
   compassView,
   helpLines,
@@ -91,6 +92,8 @@ export function mountNavigationPanel(parent: HTMLElement, options: NavigationPan
   modes.append(sky, walk);
 
   const recenter = button('nav-bar__button', T.recenter, T.recenterTitle);
+  // Mode « Cadrer » (`framingPanel.ts`) : ouvre et ferme le cadre de la pièce.
+  const framing = button('nav-bar__button nav-bar__frame', '');
   const fastLabel = el('label', 'nav-bar__fast');
   fastLabel.title = T.fastTitle;
   const fast = el('input', 'nav-bar__fast-input');
@@ -114,7 +117,7 @@ export function mountNavigationPanel(parent: HTMLElement, options: NavigationPan
   turnRight.setAttribute('aria-label', T.turnRightTitle);
   turns.append(turnLeft, turnRight);
 
-  bar.append(modes, recenter, fastLabel, ...(navigation.quarterTurns ? [turns] : []), compass, helpToggle);
+  bar.append(modes, recenter, framing, fastLabel, ...(navigation.quarterTurns ? [turns] : []), compass, helpToggle);
 
   const help = el('aside', 'nav-help');
   help.id = 'nav-help';
@@ -149,6 +152,11 @@ export function mountNavigationPanel(parent: HTMLElement, options: NavigationPan
     sky.disabled = view.busy;
     recenter.disabled = view.busy;
     fastLabel.hidden = !view.showFast;
+    const frameView = framingButtonView(store.get());
+    framing.textContent = frameView.label;
+    framing.title = frameView.title;
+    framing.disabled = frameView.disabled;
+    framing.setAttribute('aria-pressed', String(frameView.pressed));
     fast.checked = view.fast;
     help.hidden = helpHidden;
     helpToggle.setAttribute('aria-expanded', String(!helpHidden));
@@ -167,6 +175,10 @@ export function mountNavigationPanel(parent: HTMLElement, options: NavigationPan
   sky.addEventListener('click', () => navigation.toSky());
   walk.addEventListener('click', () => navigation.toPedestrian());
   recenter.addEventListener('click', () => navigation.recenter());
+  framing.addEventListener('click', () => {
+    const current = store.get().framing;
+    store.set({ framing: { ...current, active: !current.active } });
+  });
   fast.addEventListener('change', () => navigation.setFast(fast.checked));
   compass.addEventListener('click', () => navigation.faceNorth());
   turnLeft.addEventListener('click', () => navigation.turnQuarter('gauche'));
@@ -206,7 +218,14 @@ export function mountNavigationPanel(parent: HTMLElement, options: NavigationPan
   frame = requestAnimationFrame(followNorth);
 
   const unsubscribe = store.subscribe((state, previous) => {
-    if (state.navigation !== previous.navigation) render();
+    if (
+      state.navigation !== previous.navigation ||
+      state.framing !== previous.framing ||
+      state.zone !== previous.zone ||
+      state.city !== previous.city
+    ) {
+      render();
+    }
   });
   render();
 

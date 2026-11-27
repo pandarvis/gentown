@@ -14,7 +14,14 @@ viewer.navigation.toSky();                 // remonter au-dessus de l'endroit qu
 viewer.navigation.recenter();              // vue d'ensemble, animée
 viewer.navigation.state();                 // { mode: 'ciel' | 'pieton', transition, canWalk, fast }
 viewer.navigation.pedestrian();            // position, altitude des pieds et des yeux, cap, inclinaison
+viewer.navigation.goToView({ mode, position, target }); // rejoindre une vue enregistrée (animé)
+viewer.navigation.centerDistance();        // distance à la ville au centre de l'écran (ou null)
 ```
+
+Mode « Cadrer » (`src/scene/exportFrame/`) : la navigation reste active à travers le cadre ;
+en orthographique, la vue rend avec une caméra orthographique recopiée de la caméra
+perspective que la navigation déplace (option `pickCamera` : le double-clic vise ce qui est
+affiché).
 
 L'état courant est recopié dans `appState.navigation` (`src/main.ts`). Le panneau
 (`src/ui/navigationPanel.ts`, en bas au centre) affiche « Vue du ciel » / « Vue piéton »,

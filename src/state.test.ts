@@ -68,7 +68,31 @@ describe('selectCommune / selectZone', () => {
       zoneLoad: null,
       city: null,
       navigation: { mode: 'ciel', transition: false, canWalk: false, fast: false },
+      framing: { active: false, format: { id: 'a4-paysage', customWidthCm: 40, customHeightCm: 30 }, projection: 'perspective' },
+      exportFrame: null,
     });
+  });
+
+  it('une autre zone ou une autre commune : mode « Cadrer » quitté, cadrage validé effacé, réglages gardés', () => {
+    const exportFrame = { version: 1 } as unknown as AppState['exportFrame'];
+    const framing: AppState['framing'] = { ...INITIAL_STATE.framing, active: true, projection: 'orthographique' };
+    const store = createStore<AppState>({ ...INITIAL_STATE, commune: albi, zone: vieilAlbi, framing, exportFrame });
+    selectZone(store, { ...vieilAlbi, east: 2.16 });
+    expect(store.get().exportFrame).toBeNull();
+    expect(store.get().framing).toEqual({ ...framing, active: false });
+
+    store.set({ framing, exportFrame });
+    selectCommune(store, castres);
+    expect(store.get().exportFrame).toBeNull();
+    expect(store.get().framing.active).toBe(false);
+    expect(store.get().framing.projection).toBe('orthographique');
+  });
+
+  it('la même commune choisie de nouveau garde le cadrage validé', () => {
+    const exportFrame = { version: 1 } as unknown as AppState['exportFrame'];
+    const store = createStore<AppState>({ ...INITIAL_STATE, commune: albi, zone: vieilAlbi, exportFrame });
+    selectCommune(store, { ...albi });
+    expect(store.get().exportFrame).toBe(exportFrame);
   });
 
   it('enregistre la zone validée (copie de l’emprise)', () => {
