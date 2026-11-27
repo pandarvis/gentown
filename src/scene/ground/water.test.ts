@@ -2,7 +2,7 @@ import type { Mesh } from 'three';
 import { describe, expect, it } from 'vitest';
 import { gridRelief, planArea, square, triangles, vertices, waterArea, waterLine } from './ground.fixtures';
 import { DEFAULT_GROUND_OFFSETS } from './options';
-import { buildWater, type WaterLevel } from './water';
+import { buildWater, waterPlanes, type WaterLevel } from './water';
 
 const OFFSET = DEFAULT_GROUND_OFFSETS.eau;
 const inSquare = (x: number, y: number, h: number) => Math.abs(x) <= h && Math.abs(y) <= h;
@@ -108,5 +108,34 @@ describe('buildWater : cours d’eau linéaires', () => {
     );
     expect(group.getObjectByName('eau-cours-d-eau')).toBeUndefined();
     expect(group.userData).toMatchObject({ surfaces: 1, lines: 0, skipped: 2 });
+  });
+});
+
+describe('waterPlanes : règle unique du plan d’eau', () => {
+  it('donne les mêmes plans que l’eau dessinée (surélévation en plus), contour simplifié compris', () => {
+    const relief = gridRelief((x, y) => (x === 0 && y === 0 ? 100.4 : inSquare(x, y, 30) ? 100 + (x + y) / 200 : 110));
+    const areas = [waterArea({ outer: square(30), holes: [] }), waterArea({ outer: square(10, 80, 80), holes: [] }, 'way/3')];
+    const options = { baseAltitude: 50 };
+    const planes = waterPlanes(areas, relief, options);
+    const group = buildWater(areas, relief, options);
+    const levels = group.userData.waterLevels as WaterLevel[];
+
+    expect(planes.map((p) => p.osmId)).toEqual(levels.map((l) => l.osmId));
+    planes.forEach((plane, i) => {
+      expect(levels[i]!.level).toBeCloseTo(plane.level + OFFSET, 9);
+      expect(plane.altitude).toBeCloseTo(plane.level + 50, 9); // repère du relief (NGF)
+      expect(plane.polygon.outer.length).toBeGreaterThanOrEqual(3);
+    });
+  });
+
+  it('pose chaque surface parfaitement à plat, même sur un fond en pente', () => {
+    const relief = gridRelief((x, y) => (inSquare(x, y, 40) ? 100 + (x - y) / 40 : 112));
+    const group = buildWater([waterArea({ outer: square(40), holes: [] })], relief);
+    const altitudes = new Set(vertices(group.getObjectByName('eau-surfaces')).map((p) => p.altitude));
+    expect(altitudes.size).toBe(1);
+  });
+
+  it('ignore les cours d’eau linéaires', () => {
+    expect(waterPlanes([waterLine([{ x: 0, y: 0 }, { x: 50, y: 0 }])], gridRelief(() => 100))).toEqual([]);
   });
 });

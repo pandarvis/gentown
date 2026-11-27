@@ -13,6 +13,8 @@ scene.add(sol); // groupe « sol » : « vegetation », « eau », « routes »
 
 `buildRoads(roads, relief, options)`, `buildWater(water, relief, options)` et
 `buildVegetation(vegetation, relief, options)` construisent chaque groupe séparément.
+`waterPlanes(water, relief, options)` donne les plans d'eau des surfaces, sans rien
+construire (pour creuser le terrain dessous).
 Assemblés dans la vue par `src/scene/city/`.
 
 ## Convention des objets 3D
@@ -61,9 +63,12 @@ si le terrain perce encore.
   (interpolée linéairement entre elles) : il ne plonge pas dans la rivière.
 - **Surfaces d'eau** : triangulées à plat (trous compris : les îles restent à sec), au
   minimum du relief sur la surface ; le niveau monte pour recouvrir les bosses
-  intérieures (pas les berges), d'au plus `maxWaterRise`. Le niveau de chaque surface
-  est dans `group.userData.waterLevels`, pour pouvoir abaisser le terrain sous l'eau là
-  où il perce encore (barrage, chaussée). Détails en tête de `water.ts`.
+  intérieures (pas les berges), d'au plus `maxWaterRise`. **Règle unique**, `waterPlanes`
+  (contour simplifié, `level` de scène, `altitude` en mètres du relief) : `buildWater` la
+  dessine, et `src/scene/city/` la passe au terrain (`buildTerrain`, option `water`), qui
+  est creusé dessous (`src/scene/terrain/water.ts`) là où le relief dépasse encore
+  (chaussée, piles de pont, berges). Le niveau dessiné de chaque surface est dans
+  `group.userData.waterLevels`. Détails en tête de `water.ts`.
 - **Cours d'eau linéaires** : rubans drapés, horizontaux en travers ; ignorés s'ils sont
   déjà couverts par une surface d'eau (axe du Tarn) ou enterrés.
 - **Végétation** : surfaces triangulées puis découpées par la grille du relief avant

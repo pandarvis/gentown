@@ -9,6 +9,7 @@ export {
   cityBuildSteps,
   CITY_NAME,
   nextFrame,
+  terrainWater,
   type BuildCityHooks,
   type CityFailure,
   type CityGroup,

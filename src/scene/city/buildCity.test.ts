@@ -5,6 +5,11 @@ import { albiZoneData } from './city.fixtures';
 import { buildCity, buildCityAsync, CITY_NAME, type CityGroup } from './buildCity';
 import { flatAltitudeOf } from './plan';
 import { triangleCount } from './stats';
+import { pointInRing } from '../../data/osm/geometry';
+import type { OsmWaterArea } from '../../data/osm/types';
+import type { WaterLevel } from '../ground';
+import { DEFAULT_GROUND_OFFSETS } from '../ground/options';
+import { TERRAIN_WATER_DEPTH_M } from '../terrain';
 
 const noPause = (): Promise<void> => Promise.resolve();
 
@@ -163,5 +168,57 @@ describe('buildCityAsync', () => {
     expect(steps).toBe(2);
     expect(disposed).toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+describe('buildCity : terrain et eau', () => {
+  /** Sommets du terrain dans chaque surface d'eau, et plan d'eau dessiné de la surface. */
+  function terrainUnderWater(city: CityGroup) {
+    const terrain = city.getObjectByName('terrain') as Mesh<BufferGeometry>;
+    const eau = city.getObjectByName('eau')!;
+    const levels = eau.userData.waterLevels as WaterLevel[];
+    const areas = albiZoneData().osm!.water.filter((w): w is OsmWaterArea => w.shape === 'surface');
+    const position = terrain.geometry.getAttribute('position');
+    return levels.map((level) => {
+      const area = areas.find((a) => a.osmId === level.osmId)!;
+      const heights: number[] = [];
+      for (let i = 0; i < position.count; i++) {
+        const p = { x: position.getX(i), y: -position.getZ(i) };
+        const inside = pointInRing(p, area.polygon.outer) && !area.polygon.holes.some((h) => pointInRing(p, h));
+        if (inside) heights.push(position.getY(i));
+      }
+      return { level: level.level, heights };
+    });
+  }
+
+  it('creuse le terrain sous chaque surface d’eau, sous le plan d’eau dessiné (Tarn en pente sur le relief)', () => {
+    // Sans creusement, le relief en pente du centre d'Albi perce le Tarn : le test a du sens.
+    const pierced = terrainUnderWater(buildCity(albiZoneData(), { terrain: { water: [] } }));
+    expect(pierced.some(({ level, heights }) => heights.some((h) => h > level))).toBe(true);
+
+    const surfaces = terrainUnderWater(buildCity(albiZoneData()));
+    expect(surfaces.length).toBeGreaterThan(0);
+    expect(surfaces.reduce((n, s) => n + s.heights.length, 0)).toBeGreaterThan(50);
+    for (const { level, heights } of surfaces) {
+      for (const h of heights) {
+        expect(h).toBeLessThanOrEqual(level - DEFAULT_GROUND_OFFSETS.eau - TERRAIN_WATER_DEPTH_M + 1e-3);
+      }
+    }
+  });
+
+  it('pose chaque surface d’eau à plat', () => {
+    const surfaces = buildCity(albiZoneData()).getObjectByName('eau-surfaces') as Mesh<BufferGeometry>;
+    const position = surfaces.geometry.getAttribute('position');
+    const levels = new Set<number>();
+    for (let i = 0; i < position.count; i++) levels.add(Math.round(position.getY(i) * 1000));
+    // Une altitude par surface, pas plus.
+    expect(levels.size).toBeLessThanOrEqual(surfaces.userData.featureCount as number);
+  });
+
+  it('ne creuse pas le sol plat (relief absent)', () => {
+    const city = buildCity(albiZoneData(['relief']));
+    const terrain = city.getObjectByName('terrain') as Mesh<BufferGeometry>;
+    terrain.geometry.computeBoundingBox();
+    expect(terrain.geometry.boundingBox!.min.y).toBeCloseTo(terrain.geometry.boundingBox!.max.y, 6);
   });
 });
