@@ -7,6 +7,14 @@ import type { BufferGeometry, Mesh } from 'three';
 import type { BuildingMeshUserData } from '../buildings/buildBuildings';
 import { buildingIdAtFace, isBuildingMesh } from '../buildings/faces';
 
+export { BERBIE, BERBIE_ALBI, BERBIE_DONJON_ID, BERBIE_ID, BERBIE_TOUR_RIVIERE_ID, buildBerbie } from './albi/berbie';
+export {
+  buildSaintSalvi,
+  SAINT_SALVI,
+  SAINT_SALVI_ALBI,
+  SAINT_SALVI_ID,
+  SAINT_SALVI_NORTH_AISLE_ID,
+} from './albi/saintSalvi';
 export {
   SAINTE_CECILE,
   SAINTE_CECILE_ALBI,
@@ -22,20 +30,26 @@ export {
   buttress,
   buttressRow,
   capFacet,
+  ccw,
   convexFacet,
   gableRoof,
   halfCylinder,
   halfDisk,
+  hipRoof,
   mapSolid,
   prism,
   pyramid,
   regularPolygon,
+  rotatedBox,
   roundTower,
+  shedRoof,
   spire,
   squareTower,
+  wallAlong,
   type ModelPoint,
   type Solid,
 } from './lowpoly';
+export { MAX_GROUND_GAP_M, MIN_VOLUME_HEIGHT_M, modelLevels, type ModelLevels } from './levels';
 export { monumentModels, placeMonument, type MonumentOptions, type PlacedMonument } from './monumentModels';
 export {
   alignedBox,

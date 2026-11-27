@@ -94,7 +94,7 @@ export function placeMonument(
     absorbs: [...absorbs],
     build: ({ ground, base }) => {
       const toLocal = modelToLocal(placement, ground);
-      const solids: readonly Solid[] = definition.build({ bottom: Math.min(0, base - ground) });
+      const solids: readonly Solid[] = definition.build({ bottom: Math.min(0, base - ground), ground });
       return solids.flatMap((solid) => solid.facets.map((facet): Facet => ({ triangles: facet.triangles.map(toLocal) })));
     },
   };

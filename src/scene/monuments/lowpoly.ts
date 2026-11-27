@@ -282,6 +282,146 @@ export function buttressRow(
   return solids;
 }
 
+/** L'anneau dans le sens trigonométrique (retourné s'il est horaire). */
+export function ccw(ring: readonly LocalPoint[]): LocalPoint[] {
+  return signedArea(ring) >= 0 ? [...ring] : [...ring].reverse();
+}
+
+/**
+ * Rectangle tourné : centre, demi-longueur le long de la direction `angle` (radians),
+ * demi-largeur en travers ; prisme de `bottom` à `top`. Contrefort droit, pile, pavillon
+ * de biais.
+ */
+export function rotatedBox(
+  part: string,
+  center: LocalPoint,
+  angle: number,
+  halfLength: number,
+  halfWidth: number,
+  bottom: number,
+  top: number,
+): Solid {
+  check(halfLength > 0 && halfWidth > 0, `Boîte « ${part} » vide.`);
+  const ux = Math.cos(angle);
+  const uy = Math.sin(angle);
+  const corner = (s: number, t: number): LocalPoint => ({
+    x: center.x + s * halfLength * ux - t * halfWidth * uy,
+    y: center.y + s * halfLength * uy + t * halfWidth * ux,
+  });
+  return prism(part, [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)], bottom, top);
+}
+
+/**
+ * Mur droit d'épaisseur `thickness` dont un parement suit le segment `a → b` (vu de
+ * dessus) ; le mur s'étend à **gauche** de `a → b`. Rempart, mur de terrasse, parapet.
+ */
+export function wallAlong(
+  part: string,
+  a: LocalPoint,
+  b: LocalPoint,
+  thickness: number,
+  bottom: number,
+  top: number,
+): Solid {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  check(length > 0 && thickness > 0, `Mur « ${part} » de longueur ou d'épaisseur nulle.`);
+  const nx = (-(b.y - a.y) / length) * thickness;
+  const ny = ((b.x - a.x) / length) * thickness;
+  return prism(part, [a, b, { x: b.x + nx, y: b.y + ny }, { x: a.x + nx, y: a.y + ny }], bottom, top);
+}
+
+/**
+ * Toit en croupe sur un rectangle aligné sur les axes : gouttières à `eave` sur les quatre
+ * côtés, faîtage à `ridge` le long du grand côté (réduit à un point sur un carré : toit en
+ * pavillon). Deux pans trapézoïdaux, deux croupes triangulaires, un dessous.
+ */
+export function hipRoof(
+  part: string,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  eave: number,
+  ridge: number,
+): Solid {
+  check(maxX > minX && maxY > minY, `Toit « ${part} » vide.`);
+  check(ridge > eave, `Toit « ${part} » : le faîtage (${ridge}) doit dépasser la gouttière (${eave}).`);
+  const alongX = maxX - minX >= maxY - minY;
+  const half = (alongX ? maxY - minY : maxX - minX) / 2;
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const c0 = { x: minX, y: minY, z: eave };
+  const c1 = { x: maxX, y: minY, z: eave };
+  const c2 = { x: maxX, y: maxY, z: eave };
+  const c3 = { x: minX, y: maxY, z: eave };
+  const facets: Facet[] = [convexFacet([c0, c3, c2, c1])]; // dessous
+  if (alongX) {
+    const r0 = { x: minX + half, y: cy, z: ridge };
+    const r1 = { x: maxX - half, y: cy, z: ridge };
+    if (r1.x - r0.x < 1e-9) {
+      const apex = { x: cx, y: cy, z: ridge };
+      facets.push(convexFacet([c0, c1, apex]), convexFacet([c1, c2, apex]), convexFacet([c2, c3, apex]), convexFacet([c3, c0, apex]));
+    } else {
+      facets.push(
+        convexFacet([c0, c1, r1, r0]), // pan sud (y min)
+        convexFacet([c1, c2, r1]), // croupe x max
+        convexFacet([c2, c3, r0, r1]), // pan nord (y max)
+        convexFacet([c3, c0, r0]), // croupe x min
+      );
+    }
+  } else {
+    const r0 = { x: cx, y: minY + half, z: ridge };
+    const r1 = { x: cx, y: maxY - half, z: ridge };
+    if (r1.y - r0.y < 1e-9) {
+      const apex = { x: cx, y: cy, z: ridge };
+      facets.push(convexFacet([c0, c1, apex]), convexFacet([c1, c2, apex]), convexFacet([c2, c3, apex]), convexFacet([c3, c0, apex]));
+    } else {
+      facets.push(
+        convexFacet([c0, c1, r0]), // croupe y min
+        convexFacet([c1, c2, r1, r0]), // pan x max
+        convexFacet([c2, c3, r1]), // croupe y max
+        convexFacet([c3, c0, r0, r1]), // pan x min
+      );
+    }
+  }
+  return { part, facets, footprint: [c0, c1, c2, c3].map(({ x, y }) => ({ x, y })) };
+}
+
+/**
+ * Toit en appentis (un seul pan) : le haut du pan suit le segment `a → b` à l'altitude
+ * `high`, le pan descend sur `depth` m à **gauche** de `a → b` jusqu'à `low`. Volume en
+ * coin : dessous horizontal à `low`, pan incliné, face verticale côté haut, deux côtés
+ * triangulaires. Bas-côté contre une nef, galerie de cloître contre un mur.
+ */
+export function shedRoof(
+  part: string,
+  a: LocalPoint,
+  b: LocalPoint,
+  depth: number,
+  low: number,
+  high: number,
+): Solid {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  check(length > 0 && depth > 0, `Appentis « ${part} » de longueur ou de profondeur nulle.`);
+  check(high > low, `Appentis « ${part} » : le haut (${high}) doit dépasser le bas (${low}).`);
+  const nx = (-(b.y - a.y) / length) * depth;
+  const ny = ((b.x - a.x) / length) * depth;
+  const a0 = { x: a.x, y: a.y, z: low };
+  const b0 = { x: b.x, y: b.y, z: low };
+  const aTop = { x: a.x, y: a.y, z: high };
+  const bTop = { x: b.x, y: b.y, z: high };
+  const c = { x: b.x + nx, y: b.y + ny, z: low }; // bas du pan, côté b
+  const d = { x: a.x + nx, y: a.y + ny, z: low }; // bas du pan, côté a
+  const facets: Facet[] = [
+    convexFacet([a0, b0, bTop, aTop]), // face verticale, côté haut (à droite de a → b)
+    convexFacet([aTop, bTop, c, d]), // pan
+    convexFacet([a0, d, c, b0]), // dessous
+    convexFacet([b0, c, bTop]), // côté b
+    convexFacet([a0, aTop, d]), // côté a
+  ];
+  return { part, facets, footprint: [a, b, { x: c.x, y: c.y }, { x: d.x, y: d.y }] };
+}
+
 /** Applique `transform` à tous les sommets d'un volume (le contour au sol suit `x`, `y`). */
 export function mapSolid(solid: Solid, transform: (p: ModelPoint) => ModelPoint): Solid {
   return {
