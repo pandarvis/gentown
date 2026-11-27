@@ -104,7 +104,17 @@ export function mountNavigationPanel(parent: HTMLElement, options: NavigationPan
   const helpToggle = button('nav-bar__button nav-bar__help-toggle', '?');
   helpToggle.setAttribute('aria-controls', 'nav-help');
 
-  bar.append(modes, recenter, fastLabel, compass, helpToggle);
+  // Quarts de tour (option de la navigation, désactivée par défaut) : deux boutons.
+  const turns = el('div', 'nav-bar__turns');
+  turns.setAttribute('role', 'group');
+  turns.setAttribute('aria-label', T.turns);
+  const turnLeft = button('nav-bar__button nav-bar__turn', T.turnLeft, T.turnLeftTitle);
+  const turnRight = button('nav-bar__button nav-bar__turn', T.turnRight, T.turnRightTitle);
+  turnLeft.setAttribute('aria-label', T.turnLeftTitle);
+  turnRight.setAttribute('aria-label', T.turnRightTitle);
+  turns.append(turnLeft, turnRight);
+
+  bar.append(modes, recenter, fastLabel, ...(navigation.quarterTurns ? [turns] : []), compass, helpToggle);
 
   const help = el('aside', 'nav-help');
   help.id = 'nav-help';
@@ -128,7 +138,10 @@ export function mountNavigationPanel(parent: HTMLElement, options: NavigationPan
   let shownMode: string | null = null;
 
   const render = (): void => {
-    const view = navigationPanelView(store.get().navigation);
+    const view = navigationPanelView(store.get().navigation, navigation.quarterTurns);
+    turns.hidden = !view.showQuarterTurns;
+    turnLeft.disabled = view.busy;
+    turnRight.disabled = view.busy;
     sky.setAttribute('aria-pressed', String(view.skyPressed));
     walk.setAttribute('aria-pressed', String(view.walkPressed));
     walk.disabled = view.walkDisabled || view.busy;
@@ -146,7 +159,7 @@ export function mountNavigationPanel(parent: HTMLElement, options: NavigationPan
       shownMode = mode;
       helpTitle.textContent = view.helpTitle;
       helpList.replaceChildren(
-        ...helpLines(mode).flatMap((line) => [el('dt', 'nav-help__action', line.action), el('dd', 'nav-help__how', line.how)]),
+        ...helpLines(mode, navigation.quarterTurns).flatMap((line) => [el('dt', 'nav-help__action', line.action), el('dd', 'nav-help__how', line.how)]),
       );
     }
   };
@@ -156,6 +169,8 @@ export function mountNavigationPanel(parent: HTMLElement, options: NavigationPan
   recenter.addEventListener('click', () => navigation.recenter());
   fast.addEventListener('change', () => navigation.setFast(fast.checked));
   compass.addEventListener('click', () => navigation.faceNorth());
+  turnLeft.addEventListener('click', () => navigation.turnQuarter('gauche'));
+  turnRight.addEventListener('click', () => navigation.turnQuarter('droite'));
   const setHelpHidden = (hidden: boolean): void => {
     helpHidden = hidden;
     writeHelpHidden(storage, hidden);

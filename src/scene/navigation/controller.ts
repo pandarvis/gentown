@@ -6,7 +6,7 @@
  * voisins, testés sans WebGL ; ici, on ne fait que brancher les événements du navigateur
  * et appliquer les poses à la caméra.
  */
-import { MathUtils, Raycaster, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three';
+import { MathUtils, Plane, Raycaster, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { ScenePoint } from '../../geo/sceneAxes';
 import type { SceneExtent } from '../city/stats';
@@ -21,9 +21,30 @@ import {
   stepPedestrian,
   type PedestrianState,
 } from './pedestrian';
-import { INITIAL_NAVIGATION, SKY, WALK, type NavigationState } from './settings';
+import { INITIAL_NAVIGATION, SKY, SKY_ZOOM, TRANSITION, WALK, type NavigationState } from './settings';
 import { constrainSky, sceneBoundsOf, skyPanDelta, skyPoseOver, type SkyLimits } from './sky';
-import { advanceTransition, poseLookingAt, transitionDuration, type CameraPose, type Transition } from './transition';
+import {
+  anchoredSkyPose,
+  glideStep,
+  maxPolarForCursor,
+  orbitAngles,
+  quarterTurnGoal,
+  tiltAfterZoom,
+  wheelNotches,
+  zoomGoalDistance,
+  type ScreenPoint,
+  type TurnDirection,
+  type ZoomPose,
+} from './skyZoom';
+import {
+  advanceTransition,
+  easeInOutCubic,
+  poseLookingAt,
+  shortestAngle,
+  transitionDuration,
+  type CameraPose,
+  type Transition,
+} from './transition';
 import { createWalkSurface, type WalkInputs, type WalkSurface } from './walkSurface';
 
 /** Messages affichés à l'utilisatrice (en français). */
@@ -41,6 +62,8 @@ export interface NavigationOptions {
   pickTargets(): Object3D[];
   /** Vrai si l'utilisatrice préfère réduire les animations (par défaut : `prefers-reduced-motion`). */
   reducedMotion?(): boolean;
+  /** Rotation de la vue du ciel par quarts de tour (par défaut `SKY.quarterTurns` : désactivée). */
+  quarterTurns?: boolean;
 }
 
 export interface NavigationController {
@@ -69,6 +92,10 @@ export interface NavigationController {
   faceNorth(): void;
   /** Option « Plus vite » de la vue piéton. */
   setFast(fast: boolean): void;
+  /** Vrai si la vue du ciel tourne par quarts de tour (option) ; faux : rotation libre. */
+  readonly quarterTurns: boolean;
+  /** Tourne la vue du ciel d'un quart de tour (avec l'option `quarterTurns` seulement). */
+  turnQuarter(direction: TurnDirection): void;
   /** Une image : clavier, marche, animations, limites, plans de coupe. */
   update(dtMs: number): void;
   dispose(): void;
@@ -90,6 +117,7 @@ function prefersReducedMotion(): boolean {
 export function createNavigation(options: NavigationOptions): NavigationController {
   const { camera, controls, element } = options;
   const reducedMotion = options.reducedMotion ?? prefersReducedMotion;
+  const quarterTurns: boolean = options.quarterTurns ?? SKY.quarterTurns;
 
   let state: NavigationState = INITIAL_NAVIGATION;
   const listeners = new Set<(state: NavigationState) => void>();
@@ -110,6 +138,22 @@ export function createNavigation(options: NavigationOptions): NavigationControll
   let walker: PedestrianState | null = null;
   let transition: (Transition & { onDone(): void }) | null = null;
   const actions = new Set<MoveAction>();
+  /** Zoom en cours (vue du ciel) : point visé, fixe à l'écran ; pose courante et pose visée. */
+  let glide: {
+    readonly anchor: ScenePoint;
+    readonly ndc: ScreenPoint;
+    /** Distance de la caméra au point visé, par mètre de distance à la cible (homothétie). */
+    readonly alongPerDistance: number;
+    readonly clientX: number;
+    readonly clientY: number;
+    readonly current: ZoomPose;
+    readonly goal: ZoomPose;
+  } | null = null;
+  /** Quart de tour en cours (azimuts en radians, voir `skyZoom.ts`). */
+  let turn: { readonly from: number; readonly to: number; readonly elapsedMs: number; readonly durationMs: number } | null =
+    null;
+  /** Azimut tenu avec les quarts de tour (`null` : celui de la caméra, pris à la prochaine image). */
+  let lockedTheta: number | null = null;
 
   // --- Caméra ---------------------------------------------------------------------
 
@@ -148,6 +192,8 @@ export function createNavigation(options: NavigationOptions): NavigationControll
 
   const startTransition = (kind: 'mode' | 'recentrer', to: CameraPose, onDone: () => void): void => {
     controls.enabled = false;
+    glide = null;
+    turn = null;
     transition = { from: currentPose(), to, durationMs: transitionDuration(kind, reducedMotion()), elapsedMs: 0, onDone };
     setState({ transition: true });
     if (transition.durationMs <= 0) update(0);
@@ -161,18 +207,27 @@ export function createNavigation(options: NavigationOptions): NavigationControll
     camera.lookAt(controls.target);
     controls.enabled = true;
     controls.update();
+    lockedTheta = null;
     element.style.cursor = '';
   };
 
   // --- Actions --------------------------------------------------------------------
 
-  const pickAt = (clientX: number, clientY: number): Vector3 | null => {
+  /** Rayon de la caméra par le point (`clientX`, `clientY`) de l'écran ; `null` si la vue n'a pas de taille. */
+  const rayAt = (clientX: number, clientY: number): { raycaster: Raycaster; ndc: Vector2 } | null => {
     const rect = element.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     const ndc = new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     const raycaster = new Raycaster();
+    camera.updateMatrixWorld();
     raycaster.setFromCamera(ndc, camera);
-    const hit = raycaster.intersectObjects(options.pickTargets(), true).find((h) => Number.isFinite(h.point.x));
+    return { raycaster, ndc };
+  };
+
+  const pickAt = (clientX: number, clientY: number): Vector3 | null => {
+    const ray = rayAt(clientX, clientY);
+    if (!ray) return null;
+    const hit = ray.raycaster.intersectObjects(options.pickTargets(), true).find((h) => Number.isFinite(h.point.x));
     return hit ? hit.point.clone() : null;
   };
 
@@ -245,17 +300,125 @@ export function createNavigation(options: NavigationOptions): NavigationControll
     startTransition('recentrer', { position, heading: 0, pitch }, () => enterSky(position, target));
   };
 
+  // --- Zoom de la vue du ciel (`skyZoom.ts`) -------------------------------------
+
+  /**
+   * Point visé sous la souris : la ville touchée, sinon le plan horizontal de la cible ;
+   * à défaut (au-dessus de l'horizon), la cible, au centre de l'écran.
+   */
+  const aimForZoom = (clientX: number, clientY: number): { anchor: ScenePoint; ndc: ScreenPoint } => {
+    const ray = rayAt(clientX, clientY);
+    if (ray) {
+      const hit = ray.raycaster.intersectObjects(options.pickTargets(), true).find((h) => Number.isFinite(h.point.x));
+      const point = hit?.point ?? ray.raycaster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -controls.target.y), new Vector3());
+      if (point && point.distanceTo(camera.position) > 1e-3) {
+        return { anchor: { x: point.x, y: point.y, z: point.z }, ndc: { x: ray.ndc.x, y: ray.ndc.y } };
+      }
+    }
+    const target = controls.target;
+    return { anchor: { x: target.x, y: target.y, z: target.z }, ndc: { x: 0, y: 0 } };
+  };
+
+  /**
+   * Un cran de molette (ou une fraction) vers le point (`clientX`, `clientY`) : fixe la
+   * distance et l'inclinaison visées ; la caméra y glisse image par image (`updateSky`),
+   * tout de suite si l'utilisatrice préfère réduire les animations.
+   */
+  const zoomBy = (notches: number, clientX: number, clientY: number): void => {
+    const { phi, distance: orbit } = orbitAngles(camera.position, controls.target);
+    if (!(orbit > 0)) return;
+    const sameSpot = glide !== null && Math.hypot(clientX - glide.clientX, clientY - glide.clientY) < SKY_ZOOM.reanchorPixels;
+    let next: { anchor: ScenePoint; ndc: ScreenPoint; alongPerDistance: number; current: ZoomPose; from: ZoomPose };
+    if (glide && sameSpot) {
+      // Même endroit (pavé tactile, molette qui défile) : même point visé, on repart de la pose visée.
+      next = { ...glide, from: glide.goal };
+    } else {
+      const aim = aimForZoom(clientX, clientY);
+      const current = { distance: orbit, polarDeg: phi / DEG };
+      // Nouveau point visé pendant un zoom : la part du zoom qui restait à faire est gardée.
+      const from = glide
+        ? { distance: (orbit * glide.goal.distance) / glide.current.distance, polarDeg: glide.goal.polarDeg }
+        : current;
+      const along = camera.position.distanceTo(toVector(aim.anchor));
+      next = { anchor: aim.anchor, ndc: aim.ndc, alongPerDistance: along / orbit, current, from };
+    }
+    const distance = zoomGoalDistance(next.from.distance, notches, controls.minDistance, controls.maxDistance);
+    const tilted = tiltAfterZoom(next.from.polarDeg, next.from.distance, distance, notches);
+    // Le point visé reste sous l'horizon (sans redresser une vue déjà plus inclinée).
+    const polarDeg = Math.min(tilted, Math.max(maxPolarForCursor(next.ndc.y, camera.fov), phi / DEG));
+    const goal = { distance, polarDeg };
+    glide = {
+      anchor: next.anchor,
+      ndc: next.ndc,
+      alongPerDistance: next.alongPerDistance,
+      clientX,
+      clientY,
+      current: reducedMotion() ? goal : next.current,
+      goal,
+    };
+    if (reducedMotion()) update(0);
+  };
+
+  /** Place la caméra pour le zoom en cours ; faux si c'est impossible (le zoom s'arrête). */
+  const applyGlide = (pose: ZoomPose): boolean => {
+    if (!glide) return false;
+    const { theta } = orbitAngles(camera.position, controls.target);
+    const placed = anchoredSkyPose({
+      anchor: glide.anchor,
+      ndc: glide.ndc,
+      theta,
+      phi: pose.polarDeg * DEG,
+      distance: pose.distance,
+      along: pose.distance * glide.alongPerDistance,
+      fovDeg: camera.fov,
+      aspect: camera.aspect,
+    });
+    if (!placed) return false;
+    camera.position.copy(toVector(placed.camera));
+    controls.target.copy(toVector(placed.target));
+    camera.lookAt(controls.target);
+    return true;
+  };
+
+  /** Fait tourner la caméra autour de la cible jusqu'à l'azimut `theta` (radians). */
+  const setAzimuth = (theta: number): void => {
+    const offset = camera.position.clone().sub(controls.target);
+    const current = Math.atan2(offset.x, offset.z);
+    offset.applyAxisAngle(new Vector3(0, 1, 0), theta - current);
+    camera.position.copy(controls.target).add(offset);
+    camera.lookAt(controls.target);
+  };
+
+  const turnQuarter = (direction: TurnDirection): void => {
+    if (!quarterTurns || transition || state.mode !== 'ciel') return;
+    const { theta } = orbitAngles(camera.position, controls.target);
+    // Deux appuis rapprochés font un demi-tour : on part de l'azimut que visait le quart de tour en cours.
+    const goal = quarterTurnGoal(turn ? turn.to : (lockedTheta ?? theta), direction);
+    let delta = shortestAngle(theta, goal);
+    if (direction === 'gauche' && delta < 0) delta += 2 * Math.PI;
+    if (direction === 'droite' && delta > 0) delta -= 2 * Math.PI;
+    turn = { from: theta, to: theta + delta, elapsedMs: 0, durationMs: reducedMotion() ? 0 : TRANSITION.quarterTurnMs };
+    if (turn.durationMs <= 0) update(0);
+  };
+
   // --- Image par image ------------------------------------------------------------
 
   const updateSky = (dt: number): void => {
     const input = moveInputOf(actions);
-    if (input.turn !== 0) {
+    if (turn) {
+      const elapsedMs = turn.elapsedMs + dt * 1000;
+      const done = turn.durationMs <= 0 || elapsedMs >= turn.durationMs;
+      setAzimuth(turn.from + (turn.to - turn.from) * (done ? 1 : easeInOutCubic(elapsedMs / turn.durationMs)));
+      if (done) lockedTheta = turn.to;
+      turn = done ? null : { ...turn, elapsedMs };
+    } else if (input.turn !== 0 && !quarterTurns) {
       // Tourner autour de la cible (sens horaire vu d'en haut pour « droite »).
       const angle = -input.turn * WALK.turnSpeedDeg * DEG * dt;
       const offset = camera.position.clone().sub(controls.target).applyAxisAngle(new Vector3(0, 1, 0), angle);
       camera.position.copy(controls.target).add(offset);
     }
     if (input.forward !== 0 || input.strafe !== 0) {
+      glide = null; // le point visé ne peut pas rester fixe pendant qu'on se déplace
       const distance = camera.position.distanceTo(controls.target);
       const delta = skyPanDelta(headingRad(), input.forward, input.strafe, distance, dt * (input.fast ? 2.5 : 1));
       controls.target.x += delta.x;
@@ -264,6 +427,17 @@ export function createNavigation(options: NavigationOptions): NavigationControll
       camera.position.z += delta.z;
     }
     controls.update();
+    if (quarterTurns && !turn) {
+      // Azimut tenu entre deux quarts de tour : glisser au clic gauche n'incline que la vue.
+      const { theta } = orbitAngles(camera.position, controls.target);
+      if (lockedTheta === null) lockedTheta = theta;
+      else if (Math.abs(shortestAngle(theta, lockedTheta)) > 1e-6) setAzimuth(lockedTheta);
+    }
+    if (glide) {
+      const step = glideStep(glide.current, glide.goal, dt);
+      const placed = applyGlide(step);
+      glide = placed && !step.done ? { ...glide, current: step } : null;
+    }
     if (limits) {
       const fixed = constrainSky(camera.position, controls.target, limits);
       if (fixed) {
@@ -322,6 +496,12 @@ export function createNavigation(options: NavigationOptions): NavigationControll
     }
     const action = moveActionOf(event.code, event.key);
     if (!action) return;
+    if (quarterTurns && state.mode === 'ciel' && (action === 'tourner-gauche' || action === 'tourner-droite')) {
+      // Quarts de tour : un appui, un quart de tour (pas de rotation continue).
+      if (!event.repeat) turnQuarter(action === 'tourner-gauche' ? 'gauche' : 'droite');
+      event.preventDefault();
+      return;
+    }
     actions.add(action);
     if (event.key.startsWith('Arrow')) event.preventDefault();
   };
@@ -333,6 +513,8 @@ export function createNavigation(options: NavigationOptions): NavigationControll
 
   let drag: { id: number; x: number; y: number } | null = null;
   const onPointerDown = (event: PointerEvent): void => {
+    // Vue du ciel : glisser (tourner, incliner, déplacer) arrête le zoom en cours.
+    if (state.mode === 'ciel') glide = null;
     if (state.mode !== 'pieton' || transition || event.button !== 0) return;
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
     element.setPointerCapture?.(event.pointerId);
@@ -359,6 +541,19 @@ export function createNavigation(options: NavigationOptions): NavigationControll
     toPedestrian({ clientX: event.clientX, clientY: event.clientY });
   };
 
+  /**
+   * Molette en vue du ciel : notre zoom par crans à la place de celui d'OrbitControls
+   * (écouté en phase de capture sur la fenêtre, l'événement n'atteint pas ses écouteurs).
+   * Le pincement à deux doigts sur écran tactile reste celui d'OrbitControls.
+   */
+  const onWheel = (event: WheelEvent): void => {
+    if (event.target !== element || state.mode !== 'ciel' || transition || !controls.enabled) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const notches = wheelNotches(event.deltaY, event.deltaMode, event.ctrlKey);
+    if (notches !== 0) zoomBy(notches, event.clientX, event.clientY);
+  };
+
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onBlur);
@@ -368,6 +563,7 @@ export function createNavigation(options: NavigationOptions): NavigationControll
   element.addEventListener('pointercancel', onPointerUp);
   element.addEventListener('lostpointercapture', onPointerUp);
   element.addEventListener('dblclick', onDoubleClick);
+  window.addEventListener('wheel', onWheel, { capture: true, passive: false });
 
   return {
     state: () => state,
@@ -384,6 +580,9 @@ export function createNavigation(options: NavigationOptions): NavigationControll
     setCity(walk, cityFraming, extent) {
       transition = null;
       walker = null;
+      glide = null;
+      turn = null;
+      lockedTheta = null;
       actions.clear();
       surface = walk ? createWalkSurface(walk) : null;
       framing = cityFraming;
@@ -408,6 +607,8 @@ export function createNavigation(options: NavigationOptions): NavigationControll
     recenter,
     faceNorth,
     setFast: (fast) => setState({ fast }),
+    quarterTurns,
+    turnQuarter,
     update,
     dispose() {
       window.removeEventListener('keydown', onKeyDown);
@@ -419,6 +620,7 @@ export function createNavigation(options: NavigationOptions): NavigationControll
       element.removeEventListener('pointercancel', onPointerUp);
       element.removeEventListener('lostpointercapture', onPointerUp);
       element.removeEventListener('dblclick', onDoubleClick);
+      window.removeEventListener('wheel', onWheel, { capture: true });
       listeners.clear();
       noticeListeners.clear();
     },

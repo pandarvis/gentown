@@ -22,6 +22,11 @@ export const NAVIGATION_TEXTS = {
   helpHide: 'Masquer l’aide',
   northTitle: 'Le nord. Cliquer pour regarder vers le nord.',
   northAction: 'Cliquer pour regarder vers le nord.',
+  turns: 'Tourner la vue d’un quart de tour',
+  turnLeft: '↺',
+  turnLeftTitle: 'Tourner la vue d’un quart de tour vers la gauche (flèche ←)',
+  turnRight: '↻',
+  turnRightTitle: 'Tourner la vue d’un quart de tour vers la droite (flèche →)',
 } as const;
 
 /** Une ligne de l'aide : ce qu'on veut faire, et comment. */
@@ -30,13 +35,22 @@ export interface HelpLine {
   readonly how: string;
 }
 
-/** Aide des commandes, selon le mode. */
-export function helpLines(mode: NavigationMode): readonly HelpLine[] {
+/**
+ * Aide des commandes, selon le mode. `quarterTurns` : la vue du ciel tourne par quarts
+ * de tour (option `SKY.quarterTurns`).
+ */
+export function helpLines(mode: NavigationMode, quarterTurns = false): readonly HelpLine[] {
   if (mode === 'ciel') {
+    const turning: readonly HelpLine[] = quarterTurns
+      ? [
+          { action: 'Tourner d’un quart de tour', how: 'boutons ↺ ↻, ou flèches ← →' },
+          { action: 'Incliner la vue', how: 'glisser vers le haut ou le bas avec le clic gauche' },
+        ]
+      : [{ action: 'Tourner, incliner', how: 'glisser avec le clic gauche, ou flèches ← →' }];
     return [
-      { action: 'Tourner autour', how: 'glisser avec le clic gauche, ou flèches ← →' },
+      ...turning,
       { action: 'Se déplacer', how: 'glisser avec le clic droit (ou Maj + clic gauche), ou Z Q S D / W A S D, flèches ↑ ↓' },
-      { action: 'Zoomer', how: 'molette, vers le point visé' },
+      { action: 'Zoomer', how: 'molette, vers le point visé ; la vue s’incline en s’approchant' },
       { action: 'Marcher dans la ville', how: 'double-clic sur le sol, ou « Vue piéton » (centre de l’écran)' },
       { action: 'Vue d’ensemble', how: '« Recentrer »' },
     ];
@@ -62,10 +76,12 @@ export interface NavigationPanelView {
   readonly walkTitle: string;
   readonly showFast: boolean;
   readonly fast: boolean;
+  /** Boutons « quart de tour » : vue du ciel, avec l'option `quarterTurns`. */
+  readonly showQuarterTurns: boolean;
   readonly helpTitle: string;
 }
 
-export function navigationPanelView(state: NavigationState): NavigationPanelView {
+export function navigationPanelView(state: NavigationState, quarterTurns = false): NavigationPanelView {
   const walking = state.mode === 'pieton';
   return {
     skyPressed: !walking,
@@ -75,6 +91,7 @@ export function navigationPanelView(state: NavigationState): NavigationPanelView
     walkTitle: state.canWalk ? NAVIGATION_TEXTS.walkTitle : NAVIGATION_TEXTS.walkUnavailable,
     showFast: walking,
     fast: state.fast,
+    showQuarterTurns: quarterTurns && !walking,
     helpTitle: walking ? 'Commandes de la vue piéton' : 'Commandes de la vue du ciel',
   };
 }

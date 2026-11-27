@@ -649,8 +649,21 @@ body {
   user-select: none;
 }
 
-.nav-bar__fast[hidden] {
+.nav-bar__fast[hidden],
+.nav-bar__turns[hidden] {
   display: none;
+}
+
+.nav-bar__turns {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.nav-bar__turn {
+  width: 2.3rem;
+  padding: 0.5rem 0;
+  font-size: 1.05rem;
+  line-height: 1;
 }
 
 .nav-bar__fast-input {
