@@ -35,7 +35,8 @@ couche `BDTOPO_V3:batiment` (géométrie `geometrie`, MultiPolygon 3D).
   stables. Le total (`numberMatched`) vient avec la première page.
 - `PROPERTYNAME` : seulement les attributs utiles (réponse environ 2 fois plus légère).
 - Délai maximal de 30 s par page. Une réponse 429 ou 503 (débit limité) est retentée
-  deux fois. Au-delà de 60 000 bâtiments, la zone est refusée (`trop-de-batiments`).
+  deux fois. Au-delà de 60 000 bâtiments, la zone est refusée (`trop-de-batiments`) :
+  une zone de 6 km × 6 km à Albi en a 36 000 (mesures : `src/data/zone/README.md`).
 - Erreurs : `BuildingsError` avec `kind` (`reseau`, `delai-depasse`, `service-indisponible`,
   `reponse-invalide`, `trop-de-batiments`) et un message en français ; le détail
   technique (dont le texte d'exception OGC) est dans `cause`. Une annulation par `signal`

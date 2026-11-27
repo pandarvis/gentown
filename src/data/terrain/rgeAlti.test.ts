@@ -3,7 +3,17 @@ import { createLocalFrame } from '../../geo/localFrame';
 import type { GeoBBox, Lambert93Point } from '../../geo/types';
 import { RGE_ALTI_NO_DATA } from './bil';
 import { TerrainError, isAbortError } from './errors';
-import { fetchHeightmap, getMapUrl, RGE_ALTI_LAYER, TERRAIN_STEP_M } from './rgeAlti';
+import {
+  fetchHeightmap,
+  getMapUrl,
+  RGE_ALTI_LAYER,
+  TERRAIN_MAX_NODES,
+  TERRAIN_STEP_M,
+  TERRAIN_STEPS_M,
+  terrainStepFor,
+} from './rgeAlti';
+import { localBounds } from '../../geo/localFrame';
+import { zoneAround } from '../../geo/zone';
 
 /** Centre historique d'Albi, environ 600 m × 450 m. */
 const ALBI: GeoBBox = { west: 2.138, south: 43.926, east: 2.1455, north: 43.93 };
@@ -235,5 +245,43 @@ describe('fetchHeightmap : pannes du service', () => {
 
     const already = await fetchHeightmap(ALBI, { fetch: hanging, signal: controller.signal }).catch((e: unknown) => e);
     expect(isAbortError(already)).toBe(true);
+  });
+});
+
+describe('terrainStepFor : pas du relief selon la taille de la zone', () => {
+  const CATHEDRALE = { lon: 2.142778, lat: 43.928611 };
+  const boundsOf = (side: number) => localBounds(createLocalFrame(zoneAround(CATHEDRALE, side, side)));
+
+  it('essaie 5 m, puis 10 m, puis 20 m', () => {
+    expect(TERRAIN_STEPS_M).toEqual([5, 10, 20]);
+    expect(TERRAIN_STEP_M).toBe(5);
+  });
+
+  it('garde 5 m pour toutes les zones permises, jusqu’à 6 km de côté (à la tolérance près)', () => {
+    for (const side of [100, 1_000, 3_000, 4_000, 5_000, 6_000, 6_000.5]) {
+      expect(terrainStepFor(boundsOf(side))).toBe(5);
+    }
+  });
+
+  it('passe à 10 m puis à 20 m pour des zones plus grandes, sans dépasser le budget de nœuds', () => {
+    expect(terrainStepFor(boundsOf(6_500))).toBe(10);
+    expect(terrainStepFor(boundsOf(12_000))).toBe(10);
+    expect(terrainStepFor(boundsOf(13_000))).toBe(20);
+    expect(terrainStepFor(boundsOf(40_000))).toBe(20);
+  });
+
+  it('suit le budget donné', () => {
+    // Carré de 1 km : 201 × 201 = 40 401 nœuds au pas de 5 m ; 101 × 101 = 10 201 au pas de 10 m.
+    const square = { minX: -500, minY: -500, maxX: 500, maxY: 500 };
+    expect(terrainStepFor(square, 40_000)).toBe(10);
+    expect(terrainStepFor(square, 10_000)).toBe(20);
+    expect(terrainStepFor(square, 40_401)).toBe(5);
+    expect(TERRAIN_MAX_NODES).toBe(1_500_000);
+  });
+
+  it('fetchHeightmap prend ce pas quand aucun n’est imposé', async () => {
+    const wms = fakeWms(() => 150);
+    const map = await fetchHeightmap(ALBI, { fetch: wms.fetch });
+    expect(map.step).toBe(terrainStepFor(localBounds(createLocalFrame(ALBI))));
   });
 });

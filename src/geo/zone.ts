@@ -18,10 +18,22 @@ export interface ZoneLimits {
 }
 
 /**
- * LA constante qui fixe la taille permise d'une zone : 100 m à 3 km de côté.
+ * LA constante qui fixe la taille permise d'une zone : 100 m à 6 km de côté.
  * À modifier ici seulement.
+ *
+ * 6 km (au lieu de 3 km jusqu'en novembre 2026) d'après les mesures faites à Albi, à 4, 5
+ * et 6 km de côté (`src/data/zone/README.md`) : à 6 km, les trois sources se chargent sans
+ * erreur en moins d'une minute (Overpass reste le plus long, autant qu'à 3 km), la ville
+ * fait 1,34 million de triangles, se construit en 2,1 s et tourne à 60 images / s.
+ * 5 km n'apportait rien de plus en fiabilité.
  */
-export const ZONE_LIMITS: ZoneLimits = { minSide: 100, maxSide: 3_000 };
+export const ZONE_LIMITS: ZoneLimits = { minSide: 100, maxSide: 6_000 };
+
+/**
+ * Au-delà de ce côté (m), la zone est « grande » : la carte prévient que le premier
+ * chargement sera plus long (`largeZoneNotice`). C'était l'ancienne taille maximale.
+ */
+export const LARGE_ZONE_SIDE = 3_000;
 
 /** Côté de la zone proposée au centre de la commune (m). */
 export const DEFAULT_ZONE_SIDE = 1_000;
@@ -248,7 +260,25 @@ export function checkZone(bbox: GeoBBox, limits: ZoneLimits = ZONE_LIMITS): Zone
   return { ok: true, size, problem: null, message: null };
 }
 
+/** Vrai si un côté de la zone dépasse `LARGE_ZONE_SIDE` (au-delà de la tolérance d'affichage). */
+export function isLargeZone(size: ZoneSize, largeSide: number = LARGE_ZONE_SIDE): boolean {
+  return Math.max(size.width, size.height) > largeSide + ZONE_SIZE_TOLERANCE;
+}
+
+/**
+ * Avertissement affiché sur la carte pour une grande zone (`null` sinon). L'ordre de
+ * grandeur vient des mesures à Albi : environ 1 minute à 6 km, surtout pour
+ * OpenStreetMap, et davantage quand son serveur est chargé.
+ */
+export function largeZoneNotice(size: ZoneSize | null, largeSide: number = LARGE_ZONE_SIDE): string | null {
+  if (!size || !isLargeZone(size, largeSide)) return null;
+  return ZONE_MESSAGES.grandeZone;
+}
+
 export const ZONE_MESSAGES = {
+  grandeZone:
+    'Grande zone : le premier chargement prendra environ 1 minute, parfois 2 ou 3 si le serveur ' +
+    'OpenStreetMap est très demandé. Ensuite, la zone s’ouvrira en quelques secondes.',
   horsFrance:
     'gentown ne sait modéliser que la France métropolitaine (Corse comprise) pour le moment. Placez la zone en métropole.',
   invalide: 'Cette zone ne peut pas être mesurée. Tracez-la de nouveau.',

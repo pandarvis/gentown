@@ -36,8 +36,12 @@ et une zone proposée de 1 km × 1 km au centre (cadre orange).
 - « Tracer une autre zone », puis faites glisser sur la carte, pour en tracer une nouvelle
   (Échap pour annuler).
 - La largeur, la hauteur et la surface réelles s'affichent en direct, en mètres.
-- Chaque côté mesure de 100 m à 3 km : au-delà, le cadre s'arrête et un message le signale
+- Chaque côté mesure de 100 m à 6 km : au-delà, le cadre s'arrête et un message le signale
   (limites réglées dans `ZONE_LIMITS`, `src/geo/zone.ts`).
+- Au-delà de 3 km de côté, la carte prévient que le premier chargement sera plus long
+  (environ 1 minute, parfois 2 ou 3 quand le serveur OpenStreetMap est très demandé).
+  Ensuite, grâce au cache local, la zone s'ouvre en quelques secondes. Mesures à Albi
+  de 3 à 6 km : `src/data/zone/README.md`.
 - « Valider la zone » enregistre la zone et ferme la carte ; « Modifier la zone », en bas à
   gauche, la rouvre. Choisir une autre commune efface la zone.
 
@@ -49,7 +53,10 @@ de la Géoplateforme de l'IGN (<https://data.geopf.fr/wmts>), ou OpenStreetMap.
 Dès qu'une zone est validée, gentown charge en parallèle ses trois sources de données,
 gratuites et sans clé : bâtiments (BD TOPO de l'IGN), routes, eau et végétation
 (OpenStreetMap, API Overpass) et relief (RGE ALTI de l'IGN). Un panneau, en haut à droite,
-montre l'avancement de chaque source (« Bâtiments… 2 105 trouvés », « Relief… terminé »).
+montre l'avancement de chaque source (« Bâtiments… 2 105 trouvés », « Relief… terminé »)
+et le temps écoulé (« Depuis 25 s »). Pour une grande zone dont la requête OpenStreetMap est
+trop lourde, la zone est demandée en plusieurs parties (« Routes, eau et végétation… partie 2
+sur 4 »).
 
 - Si une source échoue, les autres restent utilisables : le panneau affiche le message
   d'erreur et un bouton « Réessayer » qui relance seulement cette source.

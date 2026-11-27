@@ -41,9 +41,12 @@ export interface SourceProgress {
    * gardés une fois terminé (bâtiments, objets OSM, nœuds du relief).
    */
   readonly count?: number;
-  /** Total annoncé par le service pendant le chargement (bâtiments : objets ; relief : tuiles). */
+  /**
+   * Total annoncé pendant le chargement (bâtiments : objets ; relief : tuiles ;
+   * OpenStreetMap : parties d'une grande zone découpée).
+   */
   readonly total?: number | null;
-  /** Pendant le chargement du relief : tuiles reçues. */
+  /** Pendant le chargement : tuiles du relief reçues, ou parties OpenStreetMap reçues. */
   readonly done?: number;
   /** Vrai si les données viennent du cache local. */
   readonly fromCache?: boolean;

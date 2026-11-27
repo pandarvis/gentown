@@ -29,7 +29,7 @@
  *    de la convergence des méridiens par rapport à Lambert-93 (0,6° à Albi).
  */
 import { createLocalFrame, localBounds, type LocalFrame } from '../../geo/localFrame';
-import type { GeoBBox, Lambert93BBox } from '../../geo/types';
+import type { GeoBBox, Lambert93BBox, LocalBBox } from '../../geo/types';
 import { decodeBil32 } from './bil';
 import { abortError, TERRAIN_MESSAGES, TerrainError, type TerrainErrorKind } from './errors';
 import { createHeightmap, nodeGridCovering, type Heightmap } from './heightmap';
@@ -42,6 +42,34 @@ export const RGE_ALTI_CRS = 'EPSG:2154';
 
 /** Pas de la grille d'altitudes, en mètres. Le RGE ALTI va jusqu'à 1 m. */
 export const TERRAIN_STEP_M = 5;
+
+/**
+ * Pas essayés par `terrainStepFor`, du plus fin au plus grossier : le pas fin, puis son
+ * double, puis son quadruple (toujours des multiples du pas fin du maillage du terrain).
+ */
+export const TERRAIN_STEPS_M: readonly number[] = [TERRAIN_STEP_M, 2 * TERRAIN_STEP_M, 4 * TERRAIN_STEP_M];
+
+/**
+ * Nombre maximal de nœuds du relief d'une zone (≈ 6 Mo de flottants, téléchargés puis
+ * gardés dans le cache local). Mesuré à Albi le 27/11/2026 : une zone de 6 km × 6 km au
+ * pas de 5 m fait 1 203 × 1 203 = 1,45 million de nœuds, une seule tuile, 5,9 Mo, 6 s.
+ * Au-delà de ce budget, le pas double (voir `terrainStepFor`).
+ */
+export const TERRAIN_MAX_NODES = 1_500_000;
+
+/**
+ * Pas du relief pour une emprise locale : le plus fin de `TERRAIN_STEPS_M` dont la grille
+ * de nœuds tient dans `maxNodes`. Avec les réglages par défaut : 5 m jusqu'à environ
+ * 6,1 km de côté (donc pour toutes les zones permises aujourd'hui), 10 m jusqu'à
+ * 12 km, 20 m au-delà.
+ */
+export function terrainStepFor(bounds: LocalBBox, maxNodes: number = TERRAIN_MAX_NODES): number {
+  for (const step of TERRAIN_STEPS_M) {
+    const grid = nodeGridCovering(bounds, step);
+    if (grid.columns * grid.rows <= maxNodes) return step;
+  }
+  return TERRAIN_STEPS_M[TERRAIN_STEPS_M.length - 1]!;
+}
 
 /** Taille maximale d'image du WMS raster, en pixels de côté (capacités du service). */
 export const WMS_MAX_SIZE_PX = 5_010;
@@ -59,7 +87,7 @@ export const TERRAIN_MAX_PIXELS = 16_000_000;
 export const TERRAIN_TIMEOUT_MS = 30_000;
 
 export interface TerrainOptions {
-  /** Pas de la grille, en mètres (`TERRAIN_STEP_M` par défaut). */
+  /** Pas de la grille, en mètres (par défaut `terrainStepFor` : 5 m sauf très grande zone). */
   readonly step?: number;
   /** Pour annuler le chargement (par exemple quand la zone change). */
   readonly signal?: AbortSignal;
@@ -104,10 +132,9 @@ export function getMapUrl(tile: RasterTile, baseUrl: string = RGE_ALTI_WMS_URL):
  * `signal` est annulé, l'erreur d'annulation (voir `isAbortError`).
  */
 export async function fetchHeightmap(bbox: GeoBBox, options: TerrainOptions = {}): Promise<Heightmap> {
-  const step = options.step ?? TERRAIN_STEP_M;
-  if (!(step > 0) || !Number.isFinite(step)) {
+  if (options.step !== undefined && (!(options.step > 0) || !Number.isFinite(options.step))) {
     throw new TerrainError('zone-invalide', TERRAIN_MESSAGES.zoneInvalide, {
-      cause: new RangeError(`Pas de grille invalide : ${step}.`),
+      cause: new RangeError(`Pas de grille invalide : ${options.step}.`),
     });
   }
   let frame: LocalFrame;
@@ -116,6 +143,7 @@ export async function fetchHeightmap(bbox: GeoBBox, options: TerrainOptions = {}
   } catch (error) {
     throw new TerrainError('zone-invalide', TERRAIN_MESSAGES.zoneInvalide, { cause: error });
   }
+  const step = options.step ?? terrainStepFor(localBounds(frame));
 
   // 1. Grille de nœuds dans le repère local.
   const nodes = nodeGridCovering(localBounds(frame), step);

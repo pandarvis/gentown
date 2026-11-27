@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ZoneLoadState } from '../data/zone/types';
-import { cityLineView, formatDuration, sourceText, zoneLoadPanelView } from './zoneLoadPanelModel';
+import { ZONE_LOAD_TEXTS, cityLineView, formatDuration, formatElapsed, sourceText, zoneLoadPanelView } from './zoneLoadPanelModel';
+import { zoneAround } from '../geo/zone';
 
 /** Espace fine insécable des milliers en français. */
 const n = (value: number): string => value.toLocaleString('fr-FR');
@@ -146,5 +147,37 @@ describe('zoneLoadPanelView avec la ville', () => {
   it('sans ville : pas de ligne', () => {
     expect(zoneLoadPanelView(load()).city).toBeNull();
     expect(zoneLoadPanelView(null)).toMatchObject({ visible: false, city: null });
+  });
+});
+
+describe('grandes zones : progression lisible', () => {
+  it('donne la partie OpenStreetMap en cours d’une zone découpée', () => {
+    expect(sourceText('osm', { status: 'en-cours', done: 0, total: 4 })).toBe('Routes, eau et végétation… partie 1 sur 4');
+    expect(sourceText('osm', { status: 'en-cours', done: 3, total: 4 })).toBe('Routes, eau et végétation… partie 4 sur 4');
+    expect(sourceText('osm', { status: 'en-cours', done: 4, total: 4 })).toBe('Routes, eau et végétation… partie 4 sur 4');
+    expect(sourceText('osm', { status: 'en-cours' })).toBe('Routes, eau et végétation… en cours');
+  });
+
+  it('formate le temps écoulé à la seconde', () => {
+    expect(formatElapsed(0)).toBe('0 s');
+    expect(formatElapsed(8_900)).toBe('8 s');
+    expect(formatElapsed(65_000)).toBe('1 min 05 s');
+    expect(formatElapsed(-20)).toBe('0 s');
+  });
+
+  it('montre le temps écoulé pendant le chargement, sans toucher au résumé annoncé', () => {
+    const view = zoneLoadPanelView(load({ startedAt: 1_000 }), null, 26_500);
+    expect(view.summary).toBe('Chargement des données…');
+    expect(view.elapsed).toBe('Depuis 25 s');
+    expect(zoneLoadPanelView(load()).elapsed).toBeNull();
+    expect(zoneLoadPanelView(load({ status: 'termine', durationMs: 2_000 }), null, 50_000).elapsed).toBeNull();
+  });
+
+  it('rappelle la durée attendue pour une zone de plus de 3 km', () => {
+    const large = zoneAround({ lon: 2.142778, lat: 43.928611 }, 6_000, 6_000);
+    const view = zoneLoadPanelView(load({ zone: large, startedAt: 0 }), null, 12_000);
+    expect(view.elapsed).toBe(`Depuis 12 s · ${ZONE_LOAD_TEXTS.largeZone}`);
+    const small = zoneAround({ lon: 2.142778, lat: 43.928611 }, 3_000, 3_000);
+    expect(zoneLoadPanelView(load({ zone: small, startedAt: 0 }), null, 12_000).elapsed).toBe('Depuis 12 s');
   });
 });

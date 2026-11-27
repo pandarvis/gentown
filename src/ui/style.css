@@ -273,6 +273,21 @@ body {
   font-weight: 600;
 }
 
+.zone-map__notice {
+  margin: 0.6rem 0 0;
+  padding: 0.45rem 0.6rem;
+  border-left: 3px solid #d98a1c;
+  border-radius: 4px;
+  background: #fff6e8;
+  font-size: 0.88rem;
+  line-height: 1.35;
+  color: #5c3a00;
+}
+
+.zone-map__notice[hidden] {
+  display: none;
+}
+
 .zone-map__actions {
   display: flex;
   flex-wrap: wrap;
@@ -407,6 +422,17 @@ body {
 
 .zone-load__summary[data-kind='error'] {
   color: #a3261b;
+}
+
+.zone-load__elapsed {
+  margin: 0.15rem 0 0;
+  font-size: 0.85rem;
+  color: #555;
+  font-variant-numeric: tabular-nums;
+}
+
+.zone-load__elapsed[hidden] {
+  display: none;
 }
 
 .zone-load__list {

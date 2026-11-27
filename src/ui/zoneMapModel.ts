@@ -9,6 +9,7 @@ import {
   formatArea,
   formatLength,
   formatMeters,
+  largeZoneNotice,
   type ZoneAdjustment,
   type ZoneLimits,
 } from '../geo/zone';
@@ -23,6 +24,8 @@ export interface ZonePanelState {
   readonly messageKind: 'error' | 'warning' | 'info';
   /** Vrai si le bouton « Valider la zone » est actif. */
   readonly canValidate: boolean;
+  /** Avertissement en plus du message (grande zone : premier chargement plus long), ou `null`. */
+  readonly notice: string | null;
 }
 
 export const ZONE_PANEL_TEXTS = {
@@ -47,7 +50,7 @@ export const ZONE_PANEL_TEXTS = {
   mapLabel: 'Carte de la commune',
 } as const;
 
-/** Rappel des limites : « Taille permise : de 100 m à 3 km de côté. » */
+/** Rappel des limites : « Taille permise : de 100 m à 6 km de côté. » */
 export function limitsText(limits: ZoneLimits = ZONE_LIMITS): string {
   return `Taille permise : de ${formatLength(limits.minSide)} à ${formatLength(limits.maxSide)} de côté.`;
 }
@@ -59,7 +62,7 @@ export function zonePanelState(
   limits: ZoneLimits = ZONE_LIMITS,
 ): ZonePanelState {
   if (!draft) {
-    return { dimensions: null, message: ZONE_PANEL_TEXTS.noZone, messageKind: 'info', canValidate: false };
+    return { dimensions: null, message: ZONE_PANEL_TEXTS.noZone, messageKind: 'info', canValidate: false, notice: null };
   }
   const check = checkZone(draft, limits);
   const dimensions = check.size
@@ -70,10 +73,11 @@ export function zonePanelState(
       }
     : null;
   if (!check.ok) {
-    return { dimensions, message: check.message, messageKind: 'error', canValidate: false };
+    return { dimensions, message: check.message, messageKind: 'error', canValidate: false, notice: null };
   }
+  const notice = largeZoneNotice(check.size);
   const corrected = adjustmentMessage(adjustment, limits);
   return corrected
-    ? { dimensions, message: corrected, messageKind: 'warning', canValidate: true }
-    : { dimensions, message: limitsText(limits), messageKind: 'info', canValidate: true };
+    ? { dimensions, message: corrected, messageKind: 'warning', canValidate: true, notice }
+    : { dimensions, message: limitsText(limits), messageKind: 'info', canValidate: true, notice };
 }

@@ -46,6 +46,9 @@ export function mountZoneLoadPanel(parent: HTMLElement, options: ZoneLoadPanelOp
   const summary = el('p', 'zone-load__summary');
   summary.setAttribute('role', 'status');
   summary.setAttribute('aria-live', 'polite');
+  // Temps écoulé : redessiné chaque seconde, donc hors de la zone annoncée (`summary`).
+  const elapsed = el('p', 'zone-load__elapsed');
+  elapsed.setAttribute('aria-hidden', 'true');
   const list = el('ul', 'zone-load__list');
 
   const rows = new Map<ZoneSource, { item: HTMLLIElement; text: HTMLSpanElement; error: HTMLParagraphElement; retry: HTMLButtonElement }>();
@@ -71,20 +74,34 @@ export function mountZoneLoadPanel(parent: HTMLElement, options: ZoneLoadPanelOp
   cityLine.setAttribute('aria-live', 'polite');
   const cityNotes = el('ul', 'zone-load__city-notes');
 
-  panel.append(title, summary, list, cityLine, cityNotes, reload);
+  panel.append(title, summary, elapsed, list, cityLine, cityNotes, reload);
 
   const attributions = el('footer', 'data-attributions');
   attributions.hidden = true;
 
   parent.append(panel, attributions);
 
+  // Pendant un chargement, le résumé donne le temps écoulé : on le redessine chaque seconde.
+  let ticker: ReturnType<typeof setInterval> | null = null;
+  const stopTicker = (): void => {
+    if (ticker !== null) clearInterval(ticker);
+    ticker = null;
+  };
+
   const renderPanel = (): void => {
     const { zoneLoad, city } = store.get();
-    const view = zoneLoadPanelView(zoneLoad, city);
+    const view = zoneLoadPanelView(zoneLoad, city, Date.now());
+    if (zoneLoad?.status === 'en-cours') {
+      ticker ??= setInterval(renderPanel, 1000);
+    } else {
+      stopTicker();
+    }
     panel.hidden = !view.visible;
     panel.setAttribute('aria-busy', String(view.busy));
     summary.textContent = view.summary;
     summary.dataset.kind = view.summaryKind;
+    elapsed.textContent = view.elapsed ?? '';
+    elapsed.hidden = view.elapsed === null;
     for (const row of view.rows) {
       const nodes = rows.get(row.source)!;
       nodes.item.dataset.status = row.status;
@@ -128,6 +145,7 @@ export function mountZoneLoadPanel(parent: HTMLElement, options: ZoneLoadPanelOp
   return {
     dispose() {
       unsubscribe();
+      stopTicker();
       panel.remove();
       attributions.remove();
     },

@@ -93,6 +93,25 @@ describe('loadZoneData : succès', () => {
     expect(new Set(steps).size).toBe(steps.length);
   });
 
+  it('signale les parties OpenStreetMap d’une grande zone découpée', async () => {
+    const steps: ZoneLoadProgress[] = [];
+    const loaders = fakeLoaders();
+    await loadZoneData(ZONE, {
+      loaders: {
+        osm: async (zone, ctx) => {
+          ctx.onProgress(0, 4);
+          ctx.onProgress(1, 4);
+          return loaders.osm(zone, ctx);
+        },
+      },
+      now,
+      onProgress: (p) => steps.push(p),
+    });
+    expect(steps.some((p) => p.osm.status === 'en-cours' && p.osm.done === 0 && p.osm.total === 4)).toBe(true);
+    expect(steps.some((p) => p.osm.status === 'en-cours' && p.osm.done === 1 && p.osm.total === 4)).toBe(true);
+    expect(steps.at(-1)!.osm).toMatchObject({ status: 'termine' });
+  });
+
   it('refuse une zone hors de France métropolitaine', async () => {
     await expect(
       loadZoneData({ west: -60, south: 10, east: -59.9, north: 10.1 }, { loaders: fakeLoaders() }),

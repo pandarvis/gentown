@@ -3,6 +3,7 @@ import { bboxCenter, zoneSize } from './localFrame';
 import type { GeoBBox, LonLat } from './types';
 import {
   DEFAULT_ZONE_SIDE,
+  LARGE_ZONE_SIDE,
   ZONE_LIMITS,
   ZONE_MESSAGES,
   adjustmentMessage,
@@ -16,6 +17,8 @@ import {
   formatLength,
   formatMeters,
   isInMetropolitanFrance,
+  isLargeZone,
+  largeZoneNotice,
   moveZone,
   oppositeCorner,
   sameBBox,
@@ -209,7 +212,7 @@ describe('checkZone', () => {
   });
 
   it('refuse une zone trop grande', () => {
-    const check = checkZone(zoneAround(CATHEDRALE, 3_100, 1_000));
+    const check = checkZone(zoneAround(CATHEDRALE, 6_100, 1_000));
     expect(check.ok).toBe(false);
     expect(check.problem).toBe('trop-grande');
     expect(check.message).toBe(tooLargeMessage());
@@ -257,10 +260,53 @@ describe('textes', () => {
   });
 
   it('explique les limites', () => {
-    expect(tooLargeMessage()).toBe(`La zone est trop grande : chaque côté doit mesurer au plus 3${NBSP}km.`);
+    expect(tooLargeMessage()).toBe(`La zone est trop grande : chaque côté doit mesurer au plus 6${NBSP}km.`);
     expect(tooSmallMessage()).toBe(`La zone est trop petite : chaque côté doit mesurer au moins 100${NBSP}m.`);
-    expect(adjustmentMessage('reduite')).toContain(`3${NBSP}km`);
+    expect(adjustmentMessage('reduite')).toContain(`6${NBSP}km`);
     expect(adjustmentMessage('agrandie')).toContain(`100${NBSP}m`);
     expect(adjustmentMessage(null)).toBeNull();
+  });
+});
+
+describe('limites de 6 km et grandes zones', () => {
+  it('permet de 100 m à 6 km de côté ; au-delà de 3 km, la zone est « grande »', () => {
+    expect(ZONE_LIMITS).toEqual({ minSide: 100, maxSide: 6_000 });
+    expect(LARGE_ZONE_SIDE).toBe(3_000);
+  });
+
+  it('accepte une zone de 6 km × 6 km (à la tolérance d’affichage près), refuse au-delà', () => {
+    expect(checkZone(zoneAround(CATHEDRALE, 6_000, 6_000)).ok).toBe(true);
+    expect(checkZone(zoneAround(CATHEDRALE, 6_000.4, 5_000)).ok).toBe(true);
+    expect(checkZone(zoneAround(CATHEDRALE, 6_001, 5_000)).problem).toBe('trop-grande');
+    expect(checkZone(zoneAround(CATHEDRALE, 4_000, 6_200)).problem).toBe('trop-grande');
+  });
+
+  it('bloque le tracé à 6 km de côté', () => {
+    const anchor = CATHEDRALE;
+    const far = { lon: anchor.lon + 0.2, lat: anchor.lat + 0.2 };
+    const { bbox, adjustment } = constrainZone(anchor, far);
+    expect(adjustment).toBe('reduite');
+    const size = zoneSize(bbox);
+    expect(Math.abs(size.width - 6_000)).toBeLessThan(CM);
+    expect(Math.abs(size.height - 6_000)).toBeLessThan(CM);
+  });
+
+  it('une zone de 3 km ou moins n’est pas grande ; au-delà, la carte prévient', () => {
+    const small = zoneSize(zoneAround(CATHEDRALE, 3_000, 3_000));
+    const tolerated = zoneSize(zoneAround(CATHEDRALE, 3_000.4, 1_000));
+    const large = zoneSize(zoneAround(CATHEDRALE, 1_000, 3_100));
+    expect(isLargeZone(small)).toBe(false);
+    expect(isLargeZone(tolerated)).toBe(false);
+    expect(isLargeZone(large)).toBe(true);
+    expect(largeZoneNotice(small)).toBeNull();
+    expect(largeZoneNotice(null)).toBeNull();
+    expect(largeZoneNotice(large)).toBe(ZONE_MESSAGES.grandeZone);
+    expect(ZONE_MESSAGES.grandeZone).toMatch(/premier chargement prendra environ 1 minute/);
+  });
+
+  it('la zone proposée reste de 1 km × 1 km', () => {
+    const size = zoneSize(defaultZone(CATHEDRALE)!);
+    expect(Math.abs(size.width - DEFAULT_ZONE_SIDE)).toBeLessThan(CM);
+    expect(DEFAULT_ZONE_SIDE).toBe(1_000);
   });
 });

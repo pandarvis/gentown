@@ -112,6 +112,11 @@ export function mountZoneMap(parent: HTMLElement, options: ZoneMapOptions): Zone
   message.setAttribute('role', 'status');
   message.setAttribute('aria-live', 'polite');
 
+  // Grande zone (plus de 3 km de côté) : le premier chargement sera plus long.
+  const notice = el('p', 'zone-map__notice');
+  notice.setAttribute('role', 'note');
+  notice.hidden = true;
+
   const validateButton = button('zone-map__button zone-map__button--primary', T.validate);
   const drawButton = button('zone-map__button', T.draw);
   const resetButton = button('zone-map__button', T.reset);
@@ -119,7 +124,7 @@ export function mountZoneMap(parent: HTMLElement, options: ZoneMapOptions): Zone
   const actions = el('div', 'zone-map__actions');
   actions.append(validateButton, drawButton, resetButton, closeButton);
 
-  panel.append(title, commune, help, dimensions, message, actions);
+  panel.append(title, commune, help, dimensions, message, notice, actions);
   overlay.append(mapElement, panel);
 
   const summary = el('section', 'zone-summary');
@@ -195,6 +200,8 @@ export function mountZoneMap(parent: HTMLElement, options: ZoneMapOptions): Zone
     areaValue.textContent = state.dimensions?.area ?? '—';
     message.textContent = drawing ? T.drawing : (state.message ?? '');
     message.dataset.kind = drawing ? 'info' : state.messageKind;
+    notice.textContent = state.notice ?? '';
+    notice.hidden = state.notice === null;
     validateButton.disabled = drawing || !state.canValidate;
     drawButton.textContent = drawing ? T.cancelDraw : T.draw;
     drawButton.setAttribute('aria-pressed', String(drawing));
