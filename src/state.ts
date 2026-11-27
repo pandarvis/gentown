@@ -1,3 +1,4 @@
+import type { ZoneData, ZoneLoadState } from './data/zone/types';
 import type { Commune } from './geo/communes';
 import type { GeoBBox } from './geo/types';
 
@@ -45,27 +46,51 @@ export interface AppState {
    * n'a été validée pour la commune choisie.
    */
   zone: GeoBBox | null;
+  /**
+   * Données de la zone (bâtiments, OpenStreetMap, relief), prêtes pour la génération 3D.
+   * `null` pendant le premier chargement, et dès que la zone ou la commune change.
+   * Voir `src/data/zone/`.
+   */
+  zoneData: ZoneData | null;
+  /** Chargement des données de la zone : avancement par source, erreurs, durée. */
+  zoneLoad: ZoneLoadState | null;
 }
 
-export const INITIAL_STATE: AppState = { commune: null, zone: null };
+export const INITIAL_STATE: AppState = { commune: null, zone: null, zoneData: null, zoneLoad: null };
 
 export const appState: Store<AppState> = createStore<AppState>({ ...INITIAL_STATE });
 
 /**
  * Choisit une commune. Quand c'est une autre commune, la zone de la précédente n'a plus
- * de sens : elle est effacée dans le même temps (une seule notification). Choisir de
- * nouveau la même commune (même code INSEE) garde la zone.
+ * de sens : elle est effacée dans le même temps, avec ses données (une seule
+ * notification). Choisir de nouveau la même commune (même code INSEE) garde la zone.
  */
 export function selectCommune(store: Store<AppState>, commune: Commune | null): void {
   const current = store.get();
   if (current.commune === commune) return;
   const sameCommune = current.commune !== null && commune !== null && current.commune.codeInsee === commune.codeInsee;
-  store.set(sameCommune ? { commune } : { commune, zone: null });
+  store.set(sameCommune ? { commune } : { commune, zone: null, zoneData: null, zoneLoad: null });
 }
 
-/** Enregistre la zone validée (ou l'efface avec `null`). */
+/**
+ * Enregistre la zone validée (ou l'efface avec `null`). Les données de la zone
+ * précédente sont effacées dans le même temps ; le chargement des nouvelles est lancé
+ * par `bindZoneLoading` (`src/data/zone/`), qui suit les changements de zone.
+ */
 export function selectZone(store: Store<AppState>, zone: GeoBBox | null): void {
-  store.set({ zone: zone ? { ...zone } : null });
+  store.set({ zone: zone ? { ...zone } : null, zoneData: null, zoneLoad: null });
+}
+
+/** Prévient `listener` à chaque fois que les données de la zone changent (ou sont effacées). */
+export function onZoneDataChange(
+  store: Store<AppState>,
+  listener: (zoneData: ZoneData | null, previous: ZoneData | null) => void,
+): () => void {
+  return store.subscribe((state, previous) => {
+    if (state.zoneData !== previous.zoneData) {
+      listener(state.zoneData, previous.zoneData);
+    }
+  });
 }
 
 /**

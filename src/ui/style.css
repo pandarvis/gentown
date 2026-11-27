@@ -358,3 +358,147 @@ body {
   font-size: 1.05rem;
   font-variant-numeric: tabular-nums;
 }
+
+/* --- Chargement des données de la zone (sous la carte 2D quand elle est ouverte) --- */
+
+.zone-load {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 4;
+  width: min(21rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 5rem);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.75rem;
+  background: rgb(255 255 255 / 0.94);
+  box-shadow: 0 0.25rem 1.25rem rgb(0 0 0 / 0.18);
+  color: #222;
+}
+
+.zone-load[hidden],
+.zone-load__error[hidden],
+.zone-load__retry[hidden],
+.zone-load__reload[hidden],
+.data-attributions[hidden] {
+  display: none;
+}
+
+.zone-load__title {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #777;
+}
+
+.zone-load__summary {
+  margin: 0.2rem 0 0;
+  font-weight: 600;
+}
+
+.zone-load__summary[data-kind='warning'] {
+  color: #a35200;
+}
+
+.zone-load__summary[data-kind='error'] {
+  color: #a3261b;
+}
+
+.zone-load__list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.zone-load__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.5rem;
+  padding: 0.3rem 0;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pastille d'état : gris (en attente), bleu (en cours), vert (terminé), rouge (erreur). */
+.zone-load__row::before {
+  content: '';
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: #c4c4c4;
+}
+
+.zone-load__row[data-status='en-cours']::before {
+  background: #2f6fdf;
+  animation: zone-load-pulse 1s ease-in-out infinite alternate;
+}
+
+.zone-load__row[data-status='termine']::before {
+  background: #2b8a3e;
+}
+
+.zone-load__row[data-status='erreur']::before {
+  background: #c92a2a;
+}
+
+@keyframes zone-load-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zone-load__row[data-status='en-cours']::before {
+    animation: none;
+  }
+}
+
+.zone-load__text {
+  flex: 1;
+}
+
+.zone-load__error {
+  flex-basis: 100%;
+  margin: 0 0 0 1.05rem;
+  font-size: 0.85rem;
+  line-height: 1.35;
+  color: #a3261b;
+}
+
+.zone-load__retry {
+  margin-left: 1.05rem;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.85rem;
+}
+
+.zone-load__reload {
+  margin-top: 0.5rem;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.85rem;
+}
+
+/* Attributions des données, en bas à droite de la vue. */
+.data-attributions {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  max-width: calc(100vw - 2rem);
+  padding: 0.2rem 0.5rem;
+  border-top-left-radius: 0.4rem;
+  background: rgb(255 255 255 / 0.85);
+  font-size: 0.75rem;
+  color: #444;
+}
+
+.data-attributions__link {
+  color: #1c4fa8;
+}

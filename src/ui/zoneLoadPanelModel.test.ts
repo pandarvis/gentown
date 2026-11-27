@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import type { ZoneLoadState } from '../data/zone/types';
+import { formatDuration, sourceText, zoneLoadPanelView } from './zoneLoadPanelModel';
+
+/** Espace fine insécable des milliers en français. */
+const n = (value: number): string => value.toLocaleString('fr-FR');
+
+const zone = { west: 2.1364, south: 43.924, east: 2.1488, north: 43.933 };
+
+function load(patch: Partial<ZoneLoadState> = {}): ZoneLoadState {
+  return {
+    status: 'en-cours',
+    zone,
+    refresh: false,
+    startedAt: 0,
+    durationMs: null,
+    progress: { batiments: { status: 'en-attente' }, osm: { status: 'en-attente' }, relief: { status: 'en-attente' } },
+    ...patch,
+  };
+}
+
+describe('sourceText', () => {
+  it('décrit chaque étape en français', () => {
+    expect(sourceText('batiments', { status: 'en-attente' })).toBe('Bâtiments… en attente');
+    expect(sourceText('batiments', { status: 'en-cours' })).toBe('Bâtiments… en cours');
+    expect(sourceText('batiments', { status: 'en-cours', count: 1234, total: null })).toBe(`Bâtiments… ${n(1234)} trouvés`);
+    expect(sourceText('batiments', { status: 'en-cours', count: 1234, total: 2189 })).toBe(
+      `Bâtiments… ${n(1234)} trouvés sur ${n(2189)}`,
+    );
+    expect(sourceText('batiments', { status: 'termine', count: 1, fromCache: false })).toBe('Bâtiments… 1 trouvé');
+    expect(sourceText('batiments', { status: 'termine', count: 2105, fromCache: true })).toBe(`Bâtiments… ${n(2105)} trouvés (cache)`);
+    expect(sourceText('osm', { status: 'termine', count: 845 })).toBe('Routes, eau et végétation… 845 objets');
+    expect(sourceText('relief', { status: 'en-cours', done: 1, total: 4 })).toBe('Relief… tuile 1 sur 4');
+    expect(sourceText('relief', { status: 'en-cours', done: 1, total: 1 })).toBe('Relief… en cours');
+    expect(sourceText('relief', { status: 'termine', count: 40_000 })).toBe('Relief… terminé');
+    expect(sourceText('relief', { status: 'erreur', error: { message: 'Panne.' } })).toBe('Relief… erreur');
+  });
+});
+
+describe('formatDuration', () => {
+  it('donne des millisecondes sous la seconde, puis des secondes à une décimale', () => {
+    expect(formatDuration(42.4)).toBe('42 ms');
+    expect(formatDuration(2430)).toBe('2,4 s');
+  });
+});
+
+describe('zoneLoadPanelView', () => {
+  it('reste caché sans chargement', () => {
+    expect(zoneLoadPanelView(null).visible).toBe(false);
+  });
+
+  it('pendant le chargement : pas de bouton, résumé « Chargement des données… »', () => {
+    const view = zoneLoadPanelView(load({ progress: { batiments: { status: 'en-cours' }, osm: { status: 'erreur', error: { message: 'Overpass sature.' } }, relief: { status: 'en-attente' } } }));
+    expect(view).toMatchObject({ visible: true, busy: true, summary: 'Chargement des données…', canReload: false });
+    // L'erreur s'affiche tout de suite, le bouton « Réessayer » à la fin du chargement.
+    expect(view.rows[1]).toMatchObject({ source: 'osm', error: 'Overpass sature.', canRetry: false });
+  });
+
+  it('chargement fini avec une erreur : message, « Réessayer » sur la seule source en échec', () => {
+    const view = zoneLoadPanelView(
+      load({
+        status: 'termine',
+        durationMs: 2430,
+        progress: {
+          batiments: { status: 'termine', count: 2105, fromCache: false },
+          osm: { status: 'termine', count: 845, fromCache: false },
+          relief: { status: 'erreur', error: { message: 'Le service du relief ne répond pas.' } },
+        },
+      }),
+    );
+    expect(view.summary).toBe('Données chargées en partie en 2,4 s');
+    expect(view.summaryKind).toBe('warning');
+    expect(view.rows.map((row) => row.canRetry)).toEqual([false, false, true]);
+    expect(view.rows[2]!.error).toBe('Le service du relief ne répond pas.');
+    expect(view.canReload).toBe(true);
+  });
+
+  it('tout vient du cache : le résumé le dit', () => {
+    const done = { status: 'termine', count: 3, fromCache: true } as const;
+    const view = zoneLoadPanelView(load({ status: 'termine', durationMs: 35, progress: { batiments: done, osm: done, relief: done } }));
+    expect(view.summary).toBe('Données chargées en 35 ms depuis le cache local');
+    expect(view.summaryKind).toBe('success');
+  });
+
+  it('zone impossible : message global', () => {
+    const view = zoneLoadPanelView(load({ status: 'erreur', message: 'Impossible de charger les données de cette zone.' }));
+    expect(view).toMatchObject({ summary: 'Impossible de charger les données de cette zone.', summaryKind: 'error', canReload: true });
+  });
+});
