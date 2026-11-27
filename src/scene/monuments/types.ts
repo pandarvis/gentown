@@ -29,6 +29,13 @@ export interface MonumentBuildContext {
    * la base du bâtiment, sous le point le plus bas du relief sous l'emprise.
    */
   readonly bottom: number;
+  /**
+   * Altitude NGF (m) du sol du modèle (`z = 0`), quand le modèle est construit dans la
+   * scène ; absente quand seule l'emprise compte. Elle sert aux monuments à flanc de
+   * pente (palais de la Berbie, entre la place et le Tarn), décrits par des altitudes
+   * réelles : voir `modelLevels` (`levels.ts`).
+   */
+  readonly ground?: number;
 }
 
 /** Un monument du registre. */
