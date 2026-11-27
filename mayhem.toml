@@ -1,0 +1,16 @@
+# Réglages Mayhem de ce projet.
+#
+# [verify] commands : les commandes qui prouvent que le projet marche (tests, build).
+# Mayhem ne fusionne jamais un travail qu'il n'a pas vérifié. Tant que la liste est vide,
+# il devine : « npm test » s'il y a un package.json avec un vrai script test,
+# « dotnet test » s'il y a une seule solution (.sln) ou un seul projet (.csproj) à la racine.
+# Sinon, le travail est bloqué avant la fusion.
+#
+# Exemple : commands = ["npm ci", "npm test"]
+#
+# allow_unverified = true : fusionner quand même sans aucun test (à tes risques ;
+# le travail est alors marqué « Fusionné sans vérification »).
+
+[verify]
+commands = []
+# allow_unverified = true
