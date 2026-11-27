@@ -1,0 +1,128 @@
+# src/scene/navigation
+
+Se promener dans la ville 3D, de deux façons : la **vue du ciel** (on tourne autour de la
+ville) et la **vue à hauteur de piéton** (on marche dans les rues). Pensé pour quelqu'un
+qui ne joue pas aux jeux vidéo : peu de commandes, mouvements doux, difficile de se perdre
+(« Recentrer » ramène toujours à la vue d'ensemble).
+
+```ts
+const viewer = createViewer(container);   // crée la navigation (viewer.navigation)
+viewer.showCity(city, city.userData.extent); // sol de marche lu dans city.userData.walk
+
+viewer.navigation.toPedestrian();          // se poser au centre de l'écran
+viewer.navigation.toSky();                 // remonter au-dessus de l'endroit quitté
+viewer.navigation.recenter();              // vue d'ensemble, animée
+viewer.navigation.state();                 // { mode: 'ciel' | 'pieton', transition, canWalk, fast }
+viewer.navigation.pedestrian();            // position, altitude des pieds et des yeux, cap, inclinaison
+```
+
+L'état courant est recopié dans `appState.navigation` (`src/main.ts`). Le panneau
+(`src/ui/navigationPanel.ts`, en bas au centre) affiche « Vue du ciel » / « Vue piéton »,
+« Recentrer », « Plus vite », la flèche du nord et l'aide des commandes (masquable, retenu
+dans `localStorage`).
+
+## Commandes
+
+| | Vue du ciel | Vue piéton |
+|---|---|---|
+| Tourner | glisser clic gauche ; flèches ← → | flèches ← → ; glisser la souris |
+| Se déplacer | glisser clic droit (ou Maj + clic gauche) ; Z Q S D / W A S D, flèches ↑ ↓ | ↑ ↓ ou Z S (W S) ; pas de côté Q D (A D) |
+| Zoomer / regarder | molette, vers le point visé | glisser vers le haut ou le bas |
+| Plus vite | Maj | Maj, ou « Plus vite » |
+| Changer de vue | double-clic au sol, ou « Vue piéton » (centre de l'écran) | Échap, ou « Vue du ciel » ; double-clic au sol : y aller |
+| Nord | clic sur la flèche du nord : regarder vers le nord | idem |
+
+- **Claviers AZERTY et QWERTY** : les touches sont lues par leur **position**
+  (`KeyboardEvent.code`) : la touche « Z » d'un AZERTY et « W » d'un QWERTY donnent toutes
+  deux `KeyW`. Sans code connu, repli sur le caractère tapé (`keys.ts`).
+- Le clavier n'est pris que si l'on ne tape pas dans un champ (recherche de commune) ni
+  dans un autre panneau : il faut avoir cliqué dans la vue, ou sur le panneau de navigation.
+- **Regard à la souris sans capture du pointeur** : on « attrape » le paysage en glissant,
+  comme une photo panoramique (glisser à droite tourne la vue à gauche). Pas de verrouillage
+  du pointeur (`requestPointerLock`) : la souris reste visible et libre.
+
+## Vue du ciel (`sky.ts`)
+
+OrbitControls, réglés dans `createViewer` puis bornés à chaque image :
+
+- glisser déplace la ville à plat (`screenSpacePanning = false`) ; la molette zoome vers le
+  point visé (`zoomToCursor`) ;
+- zoom entre `minDistance` (8 m) et `maxDistance` (4 × la distance du cadrage d'ensemble) ;
+- angle à 84° de la verticale au plus (`SKY.maxPolarDeg`) ;
+- **cible gardée dans la zone** (et entre le plus bas et le plus haut de la ville) : la
+  caméra suit du même déplacement, la vue ne tourne pas (`constrainSky`) ;
+- **caméra au moins 4 m au-dessus du sol** (relief et tabliers) ;
+- « Recentrer » revient au cadrage d'ensemble (`frameExtent`, nord en haut) en 0,9 s.
+
+## Vue piéton (`pedestrian.ts`, `walkSurface.ts`)
+
+- **Yeux à 1,6 m** au-dessus du sol : le relief RGE ALTI (`Heightmap.heightAt`, altitudes
+  NGF = `y` de la scène) ou le **tablier des ponts** (`userData.bridgeList` du groupe
+  « routes », dessus droit d'un bout à l'autre, comme `addBridge` le construit). La hauteur
+  des yeux suit le sol avec un léger lissage (jamais moins d'1 m au-dessus des pieds).
+- **Vitesse** : 1,4 m/s (marche), 6 m/s avec « Plus vite » ou Maj ; rotation 70°/s aux
+  flèches. Une image lente (> 0,1 s) ne fait pas faire de bond.
+- **Collisions avec les bâtiments** : un disque de 0,35 m contre les emprises BD TOPO
+  (index spatial en grille, `polygonIndex.ts`). Un pas bloqué est retenté en biais (±30°,
+  ±60°) : on glisse le long des murs au lieu de s'y coller.
+- **Eau** : on ne marche pas dans les surfaces d'eau (le Tarn), sauf sur un pont.
+- **Ponts** : on monte sur le tablier par ses bouts (raccordés au relief + 0,3 m) ; on n'en
+  saute pas (descente de plus de 1,2 m d'un pas refusée) ; sous un pont, sur un quai, on
+  reste en bas (le tablier est hors de portée d'un pas, 0,6 m).
+- **Zone** : on reste à 1 m du bord.
+- **Se poser** : au point visé (double-clic au sol en vue du ciel, ou centre de l'écran) ;
+  sur un toit, dans l'eau ou hors de la zone, à l'endroit libre le plus proche (40 m au
+  plus), sinon un message « Impossible de se poser ici… ». Le regard garde le cap de la vue
+  du ciel, un peu vers le bas.
+
+## Transitions (`transition.ts`)
+
+1,4 s d'une vue à l'autre, 0,9 s pour « Recentrer » et le nord. On glisse d'abord au-dessus
+du point visé puis on s'y pose (on s'élève d'abord en remontant), sans roulis. **Aucune
+animation** si le système demande de réduire les animations (`prefers-reduced-motion`) :
+le changement est immédiat.
+
+## Limites connues
+
+- **Collisions sur l'emprise BD TOPO, pas sur le mesh dessiné** : les murs dessinés sont
+  simplifiés (Douglas-Peucker 0,75 m) ; on peut s'arrêter jusqu'à ~0,75 m avant un mur ou
+  l'effleurer de près. Les **monuments détaillés** (cathédrale…) sont arrêtés à leur emprise
+  BD TOPO : une partie du modèle qui la déborde peut être traversée.
+- Les piles, parapets et arbres ne bloquent pas (le tablier borne déjà la marche sur un
+  pont : on s'arrête au bord, entre les parapets).
+- Le sol de marche suit le relief interpolé (`heightAt`), pas le maillage simplifié du
+  terrain : l'écart reste de quelques dizaines de centimètres (mesuré : 0,3 m sur la berge
+  du Tarn).
+- Pas de marche au toucher (tablette) en vue piéton : clavier nécessaire (regarder en
+  glissant fonctionne, non vérifié sur un écran tactile).
+
+## Fichiers
+
+- `settings.ts` : modes, état, réglages (`WALK`, `SKY`, `TRANSITION`).
+- `keys.ts` : touches → actions (AZERTY, QWERTY), champs de saisie.
+- `walkSurface.ts` : sol de marche (altitude, ponts, eau, murs, glissement, endroit où se poser).
+- `polygonIndex.ts` : index spatial et tests point / disque dans un polygone.
+- `pedestrian.ts` : piéton (se poser, regarder, marcher).
+- `sky.ts` : limites de la vue du ciel, retour au-dessus du piéton, déplacement au clavier.
+- `transition.ts` : poses, interpolation, durées.
+- `compass.ts` : cap de la vue et flèche du nord.
+- `controller.ts` : branchement sur la caméra, OrbitControls, clavier et souris (seul
+  fichier qui touche au DOM et à WebGL, non testé dans Node).
+- `navigation.fixtures.ts` : petit monde de test (rivière, pont, viaduc, bâtiment).
+
+Tout le reste est pur et testé avec Vitest, sans WebGL.
+
+## Vérification (27/11/2026, Chrome, `npm run dev`, centre historique d'Albi)
+
+Zone 2.1364, 43.924 → 2.1488, 43.933 : 2 105 bâtiments, 4 surfaces d'eau, 7 ponts.
+
+- Double-clic sur le Pont-Vieux : posé sur le tablier à 148,3 m, yeux à 149,9 m ; 10 s
+  « plus vite » vers le nord : 60 m le long du pont en glissant contre le parapet, pieds de
+  148,3 à 147,75 m (pente du tablier), jamais dans l'eau.
+- Échap : remontée à 160 m au-dessus du bout du pont, même cap ; « Recentrer » : vue
+  d'ensemble.
+- Berge nord (rive droite) face à la cathédrale et au palais de la Berbie, de l'autre côté
+  du Tarn ; marche le long de la rivière (Z, D, Q).
+- Marche droit sur une façade : arrêt à 0,35 m du mur, jamais à l'intérieur.
+- Vue du ciel : cible arrêtée au bord de la zone, zoom arrière borné, caméra toujours au-dessus
+  du sol ; `prefers-reduced-motion: reduce` : changements de vue immédiats.

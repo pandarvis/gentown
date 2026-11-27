@@ -15,6 +15,8 @@ import { applyPalette, type Palette } from '../palette';
 import { buildTerrain, type TerrainMeshOptions, type TerrainWaterSurface } from '../terrain';
 import { CITY_LAYER_LABELS, FLAT_RELIEF_STEP_M, flatRelief, planCity, type CityLayer, type CityPlan } from './plan';
 import { applyShadowFlags, cityStats, sceneExtent, type CityStats, type SceneExtent } from './stats';
+import { cityWalkInputs } from './walk';
+import type { WalkInputs } from '../navigation/walkSurface';
 
 /** Nom de l'objet three.js de la ville. */
 export const CITY_NAME = 'ville';
@@ -54,6 +56,8 @@ export interface CityUserData {
   readonly failures: readonly CityFailure[];
   /** Boîte englobante de la ville dans la scène, `null` si elle est vide. */
   readonly extent: SceneExtent | null;
+  /** Sol de marche de la vue piéton (relief, bâtiments, eau, ponts), `null` si inconnu. */
+  readonly walk: WalkInputs | null;
 }
 
 export type CityGroup = Group & { userData: CityUserData };
@@ -94,11 +98,13 @@ export function terrainWater(zoneData: ZoneData, relief: Heightmap, options: Cit
 export function cityBuildSteps(
   zoneData: ZoneData,
   options: CityOptions = {},
-): { plan: CityPlan; steps: CityStep[] } {
+): { plan: CityPlan; steps: CityStep[]; walk(layers: readonly Object3D[]): WalkInputs | null } {
   const plan = planCity(zoneData, { flatAltitude: options.flatAltitude });
   const flat = plan.terrain === 'plat';
   let relief: Heightmap | null = null;
   const getRelief = (): Heightmap => (relief ??= reliefOf(zoneData, plan));
+  let water: TerrainWaterSurface[] | null = null;
+  const getWater = (): TerrainWaterSurface[] => (water ??= terrainWater(zoneData, getRelief(), options));
 
   const run: Record<CityLayer, () => Object3D> = {
     terrain: () =>
@@ -106,7 +112,7 @@ export function cityBuildSteps(
         bounds: plan.bounds,
         // Sol plat : un maillage régulier et lâche suffit, et l'eau (posée dessus) ne
         // peut pas être percée. Relief réel : terrain creusé sous l'eau.
-        ...(flat ? { step: FLAT_RELIEF_STEP_M, refineLevels: 0 } : { water: terrainWater(zoneData, getRelief(), options) }),
+        ...(flat ? { step: FLAT_RELIEF_STEP_M, refineLevels: 0 } : { water: getWater() }),
         ...options.terrain,
       }),
     // Sol plat : chaque bâtiment est posé dessus, même si son altitude IGN en diffère.
@@ -124,7 +130,16 @@ export function cityBuildSteps(
   };
 
   const steps = plan.layers.map((layer): CityStep => ({ layer, label: CITY_LAYER_LABELS[layer], run: run[layer] }));
-  return { plan, steps };
+  // Sol de la vue piéton : mêmes relief et plans d'eau que la ville dessinée.
+  const walk = (layers: readonly Object3D[]): WalkInputs | null => {
+    try {
+      return cityWalkInputs(zoneData, plan, getRelief(), getWater(), layers);
+    } catch (cause) {
+      console.error('Construction de la ville : sol de la vue piéton indisponible.', cause);
+      return null;
+    }
+  };
+  return { plan, steps, walk };
 }
 
 function errorMessage(error: unknown): string {
@@ -153,6 +168,7 @@ export function assembleCity(
   plan: CityPlan,
   layers: readonly (Object3D | CityFailure)[],
   options: Pick<CityOptions, 'palette'> = {},
+  walk: ((layers: readonly Object3D[]) => WalkInputs | null) | null = null,
 ): CityGroup {
   const group = new Group() as CityGroup;
   group.name = CITY_NAME;
@@ -164,7 +180,15 @@ export function assembleCity(
   applyPalette(group, options.palette);
   applyShadowFlags(group);
   group.updateMatrixWorld(true);
-  group.userData = { kind: CITY_NAME, plan, stats: cityStats(group), failures, extent: sceneExtent(group) };
+  const built = layers.filter((layer): layer is Object3D => !isFailure(layer));
+  group.userData = {
+    kind: CITY_NAME,
+    plan,
+    stats: cityStats(group),
+    failures,
+    extent: sceneExtent(group),
+    walk: walk ? walk(built) : null,
+  };
   return group;
 }
 
@@ -176,8 +200,8 @@ export function assembleCity(
  * lève une erreur ne fait que manquer ; sans relief, tout est posé sur un sol plat.
  */
 export function buildCity(zoneData: ZoneData, options: CityOptions = {}): CityGroup {
-  const { plan, steps } = cityBuildSteps(zoneData, options);
-  return assembleCity(plan, steps.map(runStep), options);
+  const { plan, steps, walk } = cityBuildSteps(zoneData, options);
+  return assembleCity(plan, steps.map(runStep), options, walk);
 }
 
 /** Crochets de `buildCityAsync`. */
@@ -217,7 +241,7 @@ export async function buildCityAsync(
   hooks: BuildCityHooks = {},
 ): Promise<CityGroup> {
   const pause = hooks.pause ?? nextFrame;
-  const { plan, steps } = cityBuildSteps(zoneData, options);
+  const { plan, steps, walk } = cityBuildSteps(zoneData, options);
   const built: (Object3D | CityFailure)[] = [];
   const release = (): void => {
     for (const layer of built) if (!isFailure(layer)) disposeObject(layer);
@@ -235,5 +259,5 @@ export async function buildCityAsync(
     release();
     throw abortError();
   }
-  return assembleCity(plan, built, options);
+  return assembleCity(plan, built, options, walk);
 }

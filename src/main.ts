@@ -5,6 +5,7 @@ import { createViewer, type Viewer } from './scene/viewer';
 import { appState, selectCommune } from './state';
 import { mountCommuneSearch } from './ui/communeSearch';
 import { showMessage } from './ui/message';
+import { mountNavigationPanel } from './ui/navigationPanel';
 import { mountZoneLoadPanel } from './ui/zoneLoadPanel';
 import { mountZoneMap } from './ui/zoneMap';
 
@@ -53,6 +54,15 @@ mountZoneLoadPanel(document.body, {
 // ville… » dans le panneau), affichée et cadrée dans la vue ; remplacée (mémoire libérée)
 // quand la zone ou la commune change.
 const cityView = bindCityView({ store: appState, display: viewer });
+
+// Navigation : vue du ciel et vue piéton. L'état courant est recopié dans
+// `appState.navigation` ; le panneau (en bas au centre) pilote la navigation de la vue.
+if (viewer) {
+  const navigation = viewer.navigation;
+  appState.set({ navigation: navigation.state() });
+  navigation.subscribe((navigationState) => appState.set({ navigation: navigationState }));
+  mountNavigationPanel(document.body, { store: appState, navigation });
+}
 
 // En développement seulement : l'état est lisible depuis la console du navigateur
 // (par exemple `gentown.appState.get().zoneData`, `gentown.viewer.renderInfo()`).
