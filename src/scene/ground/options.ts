@@ -4,7 +4,7 @@
  * Toutes les distances sont en mètres. Les valeurs par défaut sont exportées pour être
  * lues (et citées) ailleurs ; chaque fonction `build*` accepte une surcharge partielle.
  */
-import type { LocalBBox } from '../../geo/types';
+import type { LocalBBox, LocalPoint, LonLat } from '../../geo/types';
 
 /** Catégories SVG des objets construits dans ce dossier. */
 export type GroundCategory = 'route' | 'eau' | 'vegetation';
@@ -84,6 +84,11 @@ export interface GroundOptions {
   readonly baseAltitude?: number;
   /** Altitude (m) utilisée où le relief n'a pas de donnée ; par défaut son minimum, sinon 0. */
   readonly fallbackAltitude?: number;
+  /**
+   * Repère de la zone (`zoneData.frame`) : situe les objets sur la Terre, pour reconnaître
+   * un monument par son nom et sa position (Pont-Vieux d'Albi, voir `pontVieux.ts`).
+   */
+  readonly geoFrame?: { toLonLat(p: LocalPoint): LonLat };
 }
 
 /** Réglages complets, après application des valeurs par défaut. */

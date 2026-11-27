@@ -119,7 +119,8 @@ export function cityBuildSteps(
         ...(flat ? { groundTolerance: 0 } : {}),
         ...options.buildings,
       }),
-    sol: () => buildGround(zoneData.osm!, getRelief(), options.ground),
+    // Repère de la zone : reconnaître le Pont-Vieux d'Albi par sa position.
+    sol: () => buildGround(zoneData.osm!, getRelief(), { geoFrame: zoneData.frame, ...options.ground }),
   };
 
   const steps = plan.layers.map((layer): CityStep => ({ layer, label: CITY_LAYER_LABELS[layer], run: run[layer] }));

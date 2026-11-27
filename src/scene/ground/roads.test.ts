@@ -46,9 +46,9 @@ describe('buildRoads', () => {
   });
 
   it('pose le tablier d’un pont droit et horizontal entre ses extrémités, sans plonger dans la rivière', () => {
-    // Rivière encaissée de 10 m entre x = −20 et x = 20.
-    const valley = gridRelief((x) => (Math.abs(x) < 20 ? 90 : 100));
-    const line = [-30, -15, 0, 15, 30].map((x) => ({ x, y: 0 }));
+    // Rivière encaissée de 10 m entre x = −15 et x = 15 ; pont de 40 m : une travée, sans pile.
+    const valley = gridRelief((x) => (Math.abs(x) < 15 ? 90 : 100));
+    const line = [-20, -10, 0, 10, 20].map((x) => ({ x, y: 0 }));
     const group = buildRoads([road(line, { bridge: true, width: 8 })], valley, {
       bridgeThickness: 0,
       simplifyTolerance: 0,
@@ -62,33 +62,38 @@ describe('buildRoads', () => {
   });
 
   it('incline le tablier en ligne droite quand les extrémités ne sont pas à la même altitude', () => {
-    const relief = gridRelief((x) => (Math.abs(x) < 20 ? 80 : x < 0 ? 100 : 104));
-    const group = buildRoads([road([{ x: -40, y: 0 }, { x: 0, y: 0 }, { x: 40, y: 0 }], { bridge: true })], relief, {
+    const relief = gridRelief((x) => (Math.abs(x) < 15 ? 80 : x < 0 ? 100 : 104));
+    const group = buildRoads([road([{ x: -20, y: 0 }, { x: 0, y: 0 }, { x: 20, y: 0 }], { bridge: true })], relief, {
       bridgeThickness: 0,
       simplifyTolerance: 0,
     });
     for (const p of vertices(group.getObjectByName('route-ponts'))) {
-      expect(p.altitude).toBeCloseTo(102 + p.x / 20 + OFFSET, 3);
+      expect(p.altitude).toBeCloseTo(102 + p.x / 10 + OFFSET, 3);
     }
   });
 
   it('donne au tablier des flancs de l’épaisseur demandée, orientés vers l’extérieur', () => {
-    const valley = gridRelief((x) => (Math.abs(x) < 20 ? 90 : 100));
-    const group = buildRoads([road([{ x: -30, y: 0 }, { x: 30, y: 0 }], { bridge: true })], valley, {
+    const valley = gridRelief((x) => (Math.abs(x) < 15 ? 90 : 100));
+    const group = buildRoads([road([{ x: -20, y: 0 }, { x: 20, y: 0 }], { bridge: true })], valley, {
       bridgeThickness: 1.5,
     });
     const mesh = group.getObjectByName('route-ponts') as Mesh;
     const levels = new Set(vertices(mesh).map((p) => p.altitude.toFixed(3)));
     expect([...levels].sort()).toEqual([(98.5 + OFFSET).toFixed(3), (100 + OFFSET).toFixed(3)].sort());
 
-    // 2 triangles de tablier + 2 × 2 de flancs ; normales des flancs horizontales, vers l'extérieur.
-    expect(triangles(mesh)).toHaveLength(6);
+    // Volume fermé : dessus, dessous, deux flancs, deux bouts (deux triangles chacun).
+    expect(triangles(mesh)).toHaveLength(12);
     const normal = mesh.geometry.getAttribute('normal');
     const sides: number[] = [];
+    const ends: number[] = [];
     for (let i = 0; i < normal.count; i += 3) {
-      if (Math.abs(normal.getY(i)) < 1e-6) sides.push(Math.sign(normal.getZ(i)));
+      if (Math.abs(normal.getY(i)) > 1e-6) continue;
+      if (Math.abs(normal.getZ(i)) > 0.99) sides.push(Math.sign(normal.getZ(i)));
+      else ends.push(Math.sign(normal.getX(i)));
     }
+    // Flancs vers l'extérieur (nord −z, sud +z), bouts vers l'ouest et vers l'est.
     expect(sides.sort()).toEqual([-1, -1, 1, 1]);
+    expect(ends.sort()).toEqual([-1, -1, 1, 1]);
   });
 
   it('oriente toutes les facettes des routes vers le haut', () => {

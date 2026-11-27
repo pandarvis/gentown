@@ -4,7 +4,8 @@ import { buildOsmData } from '../../data/osm';
 import { RESPONSE_ALBI, ZONE_ALBI } from '../../data/osm/overpass.fixtures';
 import { createLocalFrame } from '../../geo/localFrame';
 import { gridRelief, vertices } from './ground.fixtures';
-import { buildGround, GROUND_COLORS, GROUND_SOURCE, TREE_TRUNK_COLOR, type GroundCategory } from './index';
+import { PALETTE } from '../palette';
+import { buildGround, GROUND_COLORS, GROUND_SOURCE, TREE_TRUNK_COLOR, type GroundMeshCategory } from './index';
 
 const frame = createLocalFrame(ZONE_ALBI);
 const albi = buildOsmData(RESPONSE_ALBI, frame);
@@ -28,17 +29,23 @@ describe('buildGround', () => {
 
   it('pose la catégorie, la source et un matériau à facettes planes sur chaque mesh', () => {
     const all = meshes(ground);
-    const categories = new Set(all.map((m) => m.userData.category as GroundCategory));
-    expect([...categories].sort()).toEqual(['eau', 'route', 'vegetation']);
+    const categories = new Set(all.map((m) => m.userData.category as GroundMeshCategory));
+    // Le Pont-Vieux (wikidata Q3396772) est un monument ; le reste garde sa catégorie.
+    expect([...categories].sort()).toEqual(['eau', 'monument', 'route', 'vegetation']);
 
     for (const mesh of all) {
-      const category = mesh.userData.category as GroundCategory;
-      expect(['route', 'eau', 'vegetation']).toContain(category);
+      const category = mesh.userData.category as GroundMeshCategory;
+      expect(['route', 'eau', 'vegetation', 'monument']).toContain(category);
       expect(mesh.userData.source).toBe(GROUND_SOURCE);
       expect(mesh.material).toBeInstanceOf(MeshStandardMaterial);
       const material = mesh.material as MeshStandardMaterial;
       expect(material.flatShading).toBe(true);
-      const expected = mesh.userData.kind === 'troncs' ? TREE_TRUNK_COLOR : GROUND_COLORS[category];
+      const expected =
+        mesh.userData.kind === 'troncs'
+          ? TREE_TRUNK_COLOR
+          : category === 'monument'
+            ? PALETTE.monument
+            : GROUND_COLORS[category];
       expect(material.color.getHex()).toBe(expected);
     }
   });
@@ -53,7 +60,7 @@ describe('buildGround', () => {
   });
 
   it('fusionne les géométries : peu de meshes, quel que soit le nombre d’objets', () => {
-    expect(meshes(ground).length).toBeLessThanOrEqual(7);
+    expect(meshes(ground).length).toBeLessThanOrEqual(8);
   });
 
   it('pose tout à plat sans relief', () => {
