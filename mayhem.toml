@@ -12,5 +12,5 @@
 # le travail est alors marqué « Fusionné sans vérification »).
 
 [verify]
-commands = []
+commands = ["npm ci", "npm test", "npm run build"]
 # allow_unverified = true
