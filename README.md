@@ -117,7 +117,9 @@ la vue à travers lui. Le panneau de gauche règle :
 « Valider le cadrage » enregistre la vue à exporter dans `appState.exportFrame` (caméra,
 projection, format physique, zone, date). « Enregistrer cette vue » la garde sous un nom
 (navigateur, par zone) pour y revenir plus tard. Détails et contrat de l'export :
-`src/scene/exportFrame/README.md`.
+`src/scene/exportFrame/README.md`. Les facettes visibles dans ce cadre, projetées en
+millimètres sur la pièce avec leur catégorie (première moitié de l'export SVG) :
+`src/scene/export/README.md`.
 
 ## Tester et construire
 
@@ -135,7 +137,7 @@ Mayhem vérifie chaque travail avec `npm ci`, `npm test` et `npm run build` (voi
   (`palette.ts`), terrain (`terrain/`), bâtiments (`buildings/`), routes, eau et végétation
   (`ground/`), monuments détaillés (`monuments/`), leur assemblage en ville (`city/`) et
   la navigation, vue du ciel et vue piéton (`navigation/`), le cadrage de la vue à exporter
-  (`exportFrame/`).
+  (`exportFrame/`) et les facettes de la vue cadrée, projetées sur la pièce (`export/`).
 - `src/geo/` : géographie (géocodage, coordonnées, choix de la zone).
 - `src/data/` : données de la zone : bâtiments (`buildings/`), OpenStreetMap (`osm/`),
   relief (`terrain/`), et leur chargement commun avec cache et progression (`zone/`).
