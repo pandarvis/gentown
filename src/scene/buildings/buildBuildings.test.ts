@@ -1,0 +1,327 @@
+import { Box3, Mesh, MeshStandardMaterial, Raycaster, Vector3, type BufferGeometry } from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { buildingsFromFeatures } from '../../data/buildings';
+import { RESPONSE_ALBI_CENTRE, ZONE_ALBI_CENTRE } from '../../data/buildings/batiment.fixtures';
+import { createLocalFrame } from '../../geo/localFrame';
+import { localToScene } from '../../geo/sceneAxes';
+import {
+  BUILDING_INDEX_ATTRIBUTE,
+  buildBuildings,
+  FACET_INDEX_ATTRIBUTE,
+  type BuildingMesh,
+  type BuildingsGroupUserData,
+} from './buildBuildings';
+import { flatHeightmap, heightmapFrom, makeBuilding, rect, syntheticCity } from './buildings.fixtures';
+import { buildingIdAtFace, buildingTriangles, isBuildingMesh } from './faces';
+import { BUILDING_COLORS, type BuildingSceneCategory, type RoofBuilder } from './types';
+
+function meshes(group: ReturnType<typeof buildBuildings>): BuildingMesh[] {
+  return group.children as BuildingMesh[];
+}
+
+function onlyMesh(group: ReturnType<typeof buildBuildings>): BuildingMesh {
+  expect(group.children).toHaveLength(1);
+  return meshes(group)[0]!;
+}
+
+function meshOf(group: ReturnType<typeof buildBuildings>, category: BuildingSceneCategory): BuildingMesh {
+  const mesh = meshes(group).find((m) => m.userData.category === category);
+  expect(mesh, `mesh ${category}`).toBeDefined();
+  return mesh!;
+}
+
+function triangleCount(mesh: Mesh<BufferGeometry>): number {
+  return mesh.geometry.getAttribute('position').count / 3;
+}
+
+function boxOf(mesh: Mesh): Box3 {
+  return new Box3().setFromBufferAttribute(mesh.geometry.getAttribute('position') as never);
+}
+
+/** Sommets et normale (non normalisée) du triangle `t`. */
+function triangle(mesh: Mesh<BufferGeometry>, t: number): { points: Vector3[]; normal: Vector3; center: Vector3 } {
+  const position = mesh.geometry.getAttribute('position');
+  const points = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(position, t * 3 + k));
+  const normal = new Vector3().subVectors(points[1]!, points[0]!).cross(new Vector3().subVectors(points[2]!, points[0]!));
+  const center = points.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(3);
+  return { points, normal, center };
+}
+
+function allTriangles(mesh: Mesh<BufferGeometry>) {
+  return Array.from({ length: triangleCount(mesh) }, (_, t) => triangle(mesh, t));
+}
+
+describe('buildBuildings : extrusion', () => {
+  const square = makeBuilding([{ outer: rect(0, 0, 10, 10), holes: [] }], { height: 12 });
+
+  it("extrude un carré : 4 murs de 2 triangles et un toit de 2 triangles, à la bonne hauteur", () => {
+    const mesh = onlyMesh(buildBuildings([square], flatHeightmap(100)));
+
+    expect(triangleCount(mesh)).toBe(10);
+    expect(mesh.userData.facetCount).toBe(5); // 4 murs + 1 toit
+    const box = boxOf(mesh);
+    expect(box.min.y).toBeCloseTo(99); // base 1 m sous le sol (DEFAULT_BASE_DEPTH_M)
+    expect(box.max.y).toBeCloseTo(112); // sol + hauteur IGN
+    // Axes de la scène : x est, z sud (= −nord).
+    expect(box.min.x).toBeCloseTo(0);
+    expect(box.max.x).toBeCloseTo(10);
+    expect(box.min.z).toBeCloseTo(-10);
+    expect(box.max.z).toBeCloseTo(0);
+  });
+
+  it("oriente toutes les faces vers l'extérieur (toit vers le haut, murs vers le dehors)", () => {
+    const mesh = onlyMesh(buildBuildings([square], flatHeightmap(100)));
+    const center = new Vector3(5, 0, -5);
+    const roof = allTriangles(mesh).filter((t) => Math.abs(t.normal.y) > 1e-6);
+    const walls = allTriangles(mesh).filter((t) => Math.abs(t.normal.y) <= 1e-6);
+
+    expect(roof).toHaveLength(2);
+    for (const t of roof) expect(t.normal.y).toBeGreaterThan(0);
+    expect(walls).toHaveLength(8);
+    for (const t of walls) {
+      const outward = new Vector3(t.center.x - center.x, 0, t.center.z - center.z);
+      expect(t.normal.dot(outward)).toBeGreaterThan(0);
+    }
+  });
+
+  it('pose le toit plat à l’altitude de la gouttière, sur une facette par partie', () => {
+    const mesh = onlyMesh(buildBuildings([square], flatHeightmap(100)));
+    const facet = mesh.geometry.getAttribute(FACET_INDEX_ATTRIBUTE);
+    const roofFacets = new Set<number>();
+    allTriangles(mesh).forEach((t, i) => {
+      if (t.normal.y > 0) {
+        for (const p of t.points) expect(p.y).toBeCloseTo(112);
+        roofFacets.add(facet.getX(i * 3));
+      }
+    });
+    expect(roofFacets.size).toBe(1);
+  });
+
+  it('extrude un bâtiment avec une cour intérieure (murs de la cour tournés vers la cour)', () => {
+    const building = makeBuilding([{ outer: rect(0, 0, 20, 20), holes: [rect(7, 7, 13, 13, true)] }], { height: 9 });
+    const mesh = onlyMesh(buildBuildings([building], flatHeightmap(50)));
+    const triangles = allTriangles(mesh);
+    const roof = triangles.filter((t) => t.normal.y > 1e-6);
+    const walls = triangles.filter((t) => Math.abs(t.normal.y) <= 1e-6);
+
+    expect(walls).toHaveLength(16); // 4 côtés dehors + 4 côtés dans la cour
+    expect(triangles.some((t) => t.normal.y < -1e-6)).toBe(false);
+    // Surface du toit : 400 − 36 m², aucune facette au-dessus de la cour.
+    const roofArea = roof.reduce((sum, t) => sum + t.normal.length() / 2, 0);
+    expect(roofArea).toBeCloseTo(364);
+    for (const t of roof) {
+      const inCourtyard = t.center.x > 7 && t.center.x < 13 && -t.center.z > 7 && -t.center.z < 13;
+      expect(inCourtyard).toBe(false);
+    }
+    // Murs de la cour : normale vers le centre de la cour (l'extérieur du bâtiment).
+    const courtyard = new Vector3(10, 0, -10);
+    const courtyardWalls = walls.filter((t) => Math.abs(t.center.x - 10) <= 3.01 && Math.abs(-t.center.z - 10) <= 3.01);
+    expect(courtyardWalls).toHaveLength(8);
+    for (const t of courtyardWalls) {
+      const towardCourtyard = new Vector3(courtyard.x - t.center.x, 0, courtyard.z - t.center.z);
+      expect(t.normal.dot(towardCourtyard)).toBeGreaterThan(0);
+    }
+  });
+
+  it('passe toutes les positions par localToScene, moins altitudeOffset', () => {
+    const mesh = onlyMesh(buildBuildings([square], flatHeightmap(100), { altitudeOffset: 90 }));
+    const expected = localToScene({ x: 10, y: 10 }, 112 - 90);
+    const position = mesh.geometry.getAttribute('position');
+    const found = Array.from({ length: position.count }, (_, i) => new Vector3().fromBufferAttribute(position, i)).some(
+      (p) => p.distanceTo(new Vector3(expected.x, expected.y, expected.z)) < 1e-6,
+    );
+    expect(found).toBe(true);
+    expect(boxOf(mesh).min.y).toBeCloseTo(9);
+  });
+});
+
+describe('buildBuildings : pose sur le relief', () => {
+  // Pente vers l'est : 20 %, de 100 m en x = 0 à 104 m en x = 20.
+  const slope = heightmapFrom({ minX: -50, minY: -50, maxX: 50, maxY: 50 }, 5, (x) => 100 + 0.2 * x);
+  const onSlope = (overrides = {}) =>
+    makeBuilding([{ outer: rect(0, 0, 20, 10), holes: [] }], { height: 8, ...overrides });
+
+  it('enfonce la base sous le point le plus bas du terrain sous l’emprise', () => {
+    const group = buildBuildings([onSlope()], slope);
+    const box = boxOf(onlyMesh(group));
+
+    expect(box.min.y).toBeCloseTo(99); // 100 (point bas) − 1 m
+    expect(box.max.y).toBeCloseTo(108); // hauteur comptée depuis le point bas
+    // Aucun sommet de la base au-dessus du terrain à son aplomb.
+    const position = onlyMesh(group).geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i++) {
+      const y = position.getY(i);
+      if (y < 105) expect(y).toBeLessThan(slope.heightAt(position.getX(i), -position.getZ(i)));
+    }
+    expect((group.userData as BuildingsGroupUserData).stats.groundSources.relief).toBe(1);
+  });
+
+  it('trouve un creux au milieu de l’emprise, pas seulement aux sommets', () => {
+    // Vallon nord-sud : point bas (90 m) en x = 10, au milieu du bâtiment.
+    const valley = heightmapFrom({ minX: -50, minY: -50, maxX: 50, maxY: 50 }, 5, (x) => 90 + Math.abs(x - 10));
+    const box = boxOf(onlyMesh(buildBuildings([onSlope()], valley)));
+    expect(box.min.y).toBeCloseTo(89);
+  });
+
+  it('utilise l’altitude sol IGN quand elle est cohérente avec le relief', () => {
+    const building = onSlope({ altitudes: { groundMin: 101.5, groundMax: 104, roofMin: 109.5, roofMax: null } });
+    const group = buildBuildings([building], slope);
+    const box = boxOf(onlyMesh(group));
+
+    expect(box.max.y).toBeCloseTo(109.5); // 101,5 + 8
+    expect(box.min.y).toBeCloseTo(99); // toujours sous le relief
+    expect((group.userData as BuildingsGroupUserData).stats.groundSources.ign).toBe(1);
+  });
+
+  it('ignore une altitude sol IGN incohérente', () => {
+    const building = onSlope({ altitudes: { groundMin: 150, groundMax: null, roofMin: null, roofMax: null } });
+    expect(boxOf(onlyMesh(buildBuildings([building], slope))).max.y).toBeCloseTo(108);
+  });
+
+  it('sans relief, pose les bâtiments à plat sur l’altitude 0', () => {
+    const box = boxOf(onlyMesh(buildBuildings([onSlope()], null)));
+    expect(box.min.y).toBeCloseTo(-1);
+    expect(box.max.y).toBeCloseTo(8);
+  });
+});
+
+describe('buildBuildings : catégories et correspondance face → bâtiment', () => {
+  const buildings = [
+    makeBuilding([{ outer: rect(0, 0, 10, 10), holes: [] }], { id: 'MAISON_A', category: 'maison' }),
+    makeBuilding([{ outer: rect(20, 0, 30, 12), holes: [] }], { id: 'MAISON_B', category: 'maison', height: 6 }),
+    makeBuilding([{ outer: rect(40, 0, 60, 20), holes: [] }], { id: 'IMMEUBLE', category: 'immeuble', height: 18 }),
+    makeBuilding([{ outer: rect(0, 40, 30, 50), holes: [] }], { id: 'EGLISE', category: 'monument', height: 30 }),
+    makeBuilding([{ outer: rect(40, 40, 44, 44), holes: [] }], { id: 'HANGAR', category: 'autre', height: 4 }),
+  ];
+  const group = buildBuildings(buildings, flatHeightmap(0));
+
+  it('fait un mesh par catégorie, « autre » rattaché à immeuble', () => {
+    expect(meshes(group).map((m) => m.userData.category)).toEqual(['maison', 'immeuble', 'monument']);
+    expect(meshOf(group, 'maison').userData.buildingIds).toEqual(['MAISON_A', 'MAISON_B']);
+    expect(meshOf(group, 'immeuble').userData.buildingIds).toEqual(['IMMEUBLE', 'HANGAR']);
+    expect(meshOf(group, 'monument').userData.buildingIds).toEqual(['EGLISE']);
+    expect((group.userData as BuildingsGroupUserData).stats.byCategory).toEqual({ maison: 2, immeuble: 2, monument: 1 });
+  });
+
+  it('respecte la convention des objets 3D (userData, matériau à facettes, couleur)', () => {
+    expect(group.name).toBe('buildings');
+    expect(group.userData.source).toBe('batiments');
+    for (const mesh of meshes(group)) {
+      expect(isBuildingMesh(mesh)).toBe(true);
+      expect(mesh.userData.source).toBe('batiments');
+      expect(mesh.name).toBe(`buildings-${mesh.userData.category}`);
+      expect(mesh.material).toBeInstanceOf(MeshStandardMaterial);
+      expect(mesh.material.flatShading).toBe(true);
+      expect(mesh.material.color.getHex()).toBe(BUILDING_COLORS[mesh.userData.category]);
+    }
+  });
+
+  it('retrouve le bâtiment de chaque face (attribut de sommet et plages de triangles)', () => {
+    for (const mesh of meshes(group)) {
+      const index = mesh.geometry.getAttribute(BUILDING_INDEX_ATTRIBUTE);
+      const { buildingIds, triangleStarts } = mesh.userData;
+      expect(triangleStarts[buildingIds.length]).toBe(triangleCount(mesh));
+      buildingIds.forEach((id, b) => {
+        const range = buildingTriangles(mesh, id)!;
+        expect(range.count).toBeGreaterThan(0);
+        for (let t = range.start; t < range.start + range.count; t++) {
+          expect(buildingIdAtFace(mesh, t)).toBe(id);
+          // Les trois sommets d'un triangle portent le même bâtiment.
+          expect([0, 1, 2].map((k) => index.getX(t * 3 + k))).toEqual([b, b, b]);
+        }
+      });
+    }
+    expect(buildingIdAtFace(meshOf(group, 'maison'), 9999)).toBeUndefined();
+    expect(buildingTriangles(meshOf(group, 'maison'), 'INCONNU')).toBeNull();
+  });
+
+  it('retrouve le bâtiment visé par un rayon (sélection à la souris)', () => {
+    group.updateMatrixWorld(true);
+    const target = localToScene({ x: 25, y: 6 }, 100); // au-dessus de MAISON_B
+    const raycaster = new Raycaster(new Vector3(target.x, target.y, target.z), new Vector3(0, -1, 0));
+    const [hit] = raycaster.intersectObject(group, true);
+
+    expect(hit).toBeDefined();
+    expect(hit!.point.y).toBeCloseTo(6);
+    expect(isBuildingMesh(hit!.object)).toBe(true);
+    expect(buildingIdAtFace(hit!.object as BuildingMesh, hit!.faceIndex!)).toBe('MAISON_B');
+  });
+});
+
+describe('buildBuildings : réglages et cas limites', () => {
+  it('ignore les bâtiments trop petits ou sans hauteur valable', () => {
+    const group = buildBuildings(
+      [
+        makeBuilding([{ outer: rect(0, 0, 1.5, 1.5), holes: [] }], { id: 'CABANE' }),
+        makeBuilding([{ outer: rect(10, 0, 20, 10), holes: [] }], { id: 'SANS_HAUTEUR', height: Number.NaN }),
+        makeBuilding([{ outer: rect(30, 0, 40, 10), holes: [] }], { id: 'OK' }),
+      ],
+      flatHeightmap(0),
+      { minArea: 4 },
+    );
+    const { stats } = group.userData as BuildingsGroupUserData;
+
+    expect(onlyMesh(group).userData.buildingIds).toEqual(['OK']);
+    expect(stats).toMatchObject({ input: 3, built: 1, tooSmall: 1, invalid: 1 });
+  });
+
+  it('appelle la fonction de toit pour chaque bâtiment, avec l’altitude de la gouttière', () => {
+    // Toit-terrasse « surélevé » de test : un seul triangle au-dessus de la gouttière.
+    const roof = vi.fn<RoofBuilder>(({ eaveAltitude }) => [
+      {
+        triangles: [
+          { x: 0, y: 0, z: eaveAltitude + 3 },
+          { x: 10, y: 0, z: eaveAltitude + 3 },
+          { x: 0, y: 10, z: eaveAltitude + 3 },
+        ],
+      },
+    ]);
+    const building = makeBuilding([{ outer: rect(0, 0, 10, 10), holes: [] }], { height: 7 });
+    const mesh = onlyMesh(buildBuildings([building], flatHeightmap(20), { roof }));
+
+    expect(roof).toHaveBeenCalledTimes(1);
+    expect(roof.mock.calls[0]![0]).toMatchObject({ building, eaveAltitude: 27, baseAltitude: 19 });
+    expect(triangleCount(mesh)).toBe(9); // 8 triangles de murs + 1 de toit
+    expect(boxOf(mesh).max.y).toBeCloseTo(30);
+  });
+
+  it('construit les bâtiments réels du centre d’Albi (cathédrale comprise)', () => {
+    const frame = createLocalFrame(ZONE_ALBI_CENTRE);
+    const { buildings } = buildingsFromFeatures(RESPONSE_ALBI_CENTRE.features, frame);
+    const group = buildBuildings(buildings, flatHeightmap(170));
+    const { stats } = group.userData as BuildingsGroupUserData;
+
+    expect(stats.built + stats.tooSmall).toBe(buildings.length);
+    expect(stats.footprintVertices.after).toBeLessThan(stats.footprintVertices.before);
+    const monuments = meshOf(group, 'monument');
+    const cathedral = buildingTriangles(monuments, 'BATIMENT0000000339387174')!;
+    expect(cathedral).not.toBeNull();
+    let top = -Infinity;
+    for (let t = cathedral.start; t < cathedral.start + cathedral.count; t++) {
+      for (const p of triangle(monuments, t).points) top = Math.max(top, p.y);
+    }
+    // Altitude sol IGN cohérente avec le relief (à moins de 3 m de 170) : la hauteur part d'elle.
+    const groundMin = buildings.find((b) => b.id === 'BATIMENT0000000339387174')!.altitudes.groundMin!;
+    expect(Math.abs(groundMin - 170)).toBeLessThan(3);
+    expect(top).toBeCloseTo(groundMin + 38.3, 1);
+  });
+
+  it('construit une ville de la taille du centre d’Albi en un temps raisonnable', () => {
+    const buildings = syntheticCity(17_000, 3000);
+    const relief = heightmapFrom({ minX: -1600, minY: -1600, maxX: 1600, maxY: 1600 }, 5, (x, y) => {
+      return 170 + 25 * Math.sin(x / 300) + 15 * Math.cos(y / 200);
+    });
+    const start = performance.now();
+    const group = buildBuildings(buildings, relief);
+    const duration = performance.now() - start;
+    const { stats } = group.userData as BuildingsGroupUserData;
+
+    console.info(
+      `17 000 bâtiments synthétiques : ${Math.round(duration)} ms, ${stats.triangles} triangles, ` +
+        `sommets d'emprise ${stats.footprintVertices.before} → ${stats.footprintVertices.after}`,
+    );
+    expect(stats.built).toBe(17_000);
+    expect(meshes(group)).toHaveLength(3);
+    expect(duration).toBeLessThan(15_000);
+  });
+});
