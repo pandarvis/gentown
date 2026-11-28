@@ -14,6 +14,7 @@ import { clipFootprint } from './clip';
 import { buildingGround, type GroundSource } from './ground';
 import { DEFAULT_BUILDING_DETAIL, detailBuilders, type BuildingDetail } from './detail';
 import { emptyRoofStats, type RoofStats } from './detailedRoof';
+import { emptyFacadeStats, type FacadeStats } from './facadePlan';
 import { simplifyFootprint } from './simplify';
 import {
   BUILDING_COLORS,
@@ -23,10 +24,12 @@ import {
   DEFAULT_GROUND_TOLERANCE_M,
   DEFAULT_MIN_AREA_M2,
   DEFAULT_SIMPLIFY_TOLERANCE_M,
+  FACET_PARTS,
   SCENE_CATEGORY_OF,
   type BuildBuildingsOptions,
   type BuildingModel,
   type BuildingSceneCategory,
+  type FacetPart,
   type LocalPoint3,
 } from './types';
 
@@ -57,6 +60,12 @@ export interface BuildingMeshUserData {
    * du modèle (« Cathédrale Sainte-Cécile d'Albi »). Vide sans modèle.
    */
   readonly modelNames: Readonly<Record<string, string>>;
+  /**
+   * Sous-partie de chaque facette (indice = `facetIndex`), code de `FACET_PARTS` : 0 aucune,
+   * 1 `ouverture` (fond et tableaux des fenêtres et portes du mode Détaillé). Absent quand
+   * le mesh n'a aucune sous-partie (mode Simple).
+   */
+  readonly facetParts?: Uint8Array;
 }
 
 export type BuildingMesh = Mesh<BufferGeometry, MeshStandardMaterial> & { userData: BuildingMeshUserData };
@@ -99,6 +108,11 @@ export interface BuildBuildingsStats {
    * repliés en toit plat. `null` en mode Simple ou avec `options.roof`.
    */
   readonly roofs: RoofStats | null;
+  /**
+   * Façades du mode Détaillé : bâtiments, murs par sorte (façade, courte, mitoyen, coupe),
+   * fenêtres, portes, bandes retirées. `null` en mode Simple.
+   */
+  readonly facades: FacadeStats | null;
 }
 
 /** `userData` du groupe renvoyé par `buildBuildings`. */
@@ -142,6 +156,8 @@ class CategoryBuffer {
   readonly buildingIds: string[] = [];
   readonly modelNames: Record<string, string> = {};
   readonly triangleStarts: number[] = [0];
+  /** Facettes qui ont une sous-partie : numéro de facette, code (`FACET_PARTS`), à la suite. */
+  readonly parts: number[] = [];
   triangles = 0;
   facets = 0;
 
@@ -166,8 +182,9 @@ class CategoryBuffer {
     if (modelName !== undefined) this.modelNames[id] = modelName;
   }
 
-  /** Ajoute les triangles d'une facette plane, puis la clôt. */
-  facet(triangles: readonly LocalPoint3[]): void {
+  /** Ajoute les triangles d'une facette plane (avec sa sous-partie éventuelle), puis la clôt. */
+  facet(triangles: readonly LocalPoint3[], part?: FacetPart): void {
+    if (part) this.parts.push(this.facets, FACET_PARTS.indexOf(part));
     for (let i = 0; i + 2 < triangles.length; i += 3) this.triangle(triangles[i]!, triangles[i + 1]!, triangles[i + 2]!);
     this.endFacet();
   }
@@ -204,6 +221,11 @@ class CategoryBuffer {
       facetCount: this.facets,
       modelNames: this.modelNames,
     };
+    if (this.parts.length > 0) {
+      const facetParts = new Uint8Array(this.facets);
+      for (let i = 0; i < this.parts.length; i += 2) facetParts[this.parts[i]!] = this.parts[i + 1]!;
+      (userData as { facetParts?: Uint8Array }).facetParts = facetParts;
+    }
     mesh.userData = userData;
     return mesh;
   }
@@ -263,9 +285,17 @@ export function buildBuildings(
   const altitudeOffset = options.altitudeOffset ?? 0;
   const detail = options.detail ?? DEFAULT_BUILDING_DETAIL;
   const roofStats = options.roof || detail === 'simple' ? null : emptyRoofStats();
-  const roof = options.roof ?? detailBuilders(detail, roofStats).roof;
   const categoryOf = options.categoryOf ?? ((building: Building) => SCENE_CATEGORY_OF[building.category]);
   const zone = options.clipToZone === false ? null : (options.zoneBounds ?? null);
+  const facadeStats: FacadeStats | null = detail === 'simple' ? null : emptyFacadeStats();
+  const builders = detailBuilders(detail, {
+    roofStats,
+    // Façades : voisins (murs mitoyens), rues (portes), zone (murs coupés).
+    facades: { buildings, streets: options.streets ?? null, zone, focus: options.facadeFocus ?? null },
+    facadeStats,
+  });
+  const roof = options.roof ?? builders.roof;
+  const facade = options.facades === false ? null : builders.facade;
 
   // Modèles détaillés : seuls ceux qui tiennent entièrement dans la zone sont construits
   // (un modèle ne se découpe pas) ; les autres bâtiments gardent l'extrusion découpée.
@@ -365,10 +395,16 @@ export function buildBuildings(
     const eave = ground + building.height;
 
     buffer.startBuilding(building.id);
-    for (const { outer, holes } of polygons) {
-      for (const ring of [outer, ...holes]) {
+    // Mode Détaillé : chaque mur est construit par la façade (bandes, ouvertures) à la place du mur extrudé.
+    const facadePlan = facade ? facade.plan({ building, category, polygons, ground, base, eave }) : null;
+    polygons.forEach(({ outer, holes }, p) => {
+      [outer, ...holes].forEach((ring, r) => {
         verticesAfter += ring.length;
         for (let i = 0; i < ring.length; i++) {
+          if (facade && facadePlan) {
+            for (const f of facade.wall({ plan: facadePlan, ring: facadePlan.rings[p]![r]!, index: i })) buffer.facet(f.triangles, f.part);
+            continue;
+          }
           const a = ring[i]!;
           const b = ring[(i + 1) % ring.length]!;
           // Contour trigonométrique, trous horaires : l'extérieur est toujours à droite de a → b.
@@ -380,9 +416,9 @@ export function buildBuildings(
           buffer.triangle(a0, b1, a1);
           buffer.endFacet();
         }
-      }
-    }
-    for (const facet of roof({ building, polygons, eaveAltitude: eave, baseAltitude: base })) buffer.facet(facet.triangles);
+      });
+    });
+    for (const facet of roof({ building, polygons, eaveAltitude: eave, baseAltitude: base })) buffer.facet(facet.triangles, facet.part);
     buffer.endBuilding();
 
     for (const { outer, holes } of building.footprint) {
@@ -420,6 +456,7 @@ export function buildBuildings(
       triangles,
       detail,
       roofs: roofStats,
+      facades: facadeStats,
     },
   };
   group.userData = userData;

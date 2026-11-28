@@ -32,6 +32,11 @@ export interface FacetSourceMesh {
   readonly buildingIds?: readonly string[];
   /** Bâtiments : identifiant IGN → nom du monument (modèle détaillé). */
   readonly modelNames?: Readonly<Record<string, string>>;
+  /**
+   * Bâtiments : sous-partie de chaque facette (indice = `facetIndex`, code de
+   * `FACET_PARTS` : 1 = `ouverture`), si le mesh en a (mode Détaillé).
+   */
+  readonly facetParts?: Uint8Array;
   /** Nom de monument porté par tout le mesh (le Pont-Vieux d'Albi). */
   readonly monumentName?: string;
 }
@@ -99,6 +104,7 @@ export function facetSourcesOf(city: Object3D): FacetSourceMesh[] {
             buildingIndex: uintAttribute(geometry, BUILDING_INDEX_ATTRIBUTE),
             buildingIds,
             modelNames: (userData.modelNames as Record<string, string> | undefined) ?? {},
+            ...(userData.facetParts instanceof Uint8Array ? { facetParts: userData.facetParts.slice() } : {}),
           }
         : {}),
       ...(kind === 'pont-vieux' ? { monumentName: PONT_VIEUX_ALBI.label } : {}),

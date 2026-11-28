@@ -20,6 +20,7 @@
  * Module pur, sans WebGL.
  */
 import type { ScenePoint } from '../../geo/sceneAxes';
+import { FACET_PARTS, type FacetPart } from '../buildings/types';
 import { boundaryRings, insideRing, ringArea, simplifyRing, type Point2 } from './rings';
 import type { FacetSourceMesh } from './sources';
 import type { ExportView, ViewPoint } from './view';
@@ -59,6 +60,8 @@ export interface SceneFacet {
   readonly holes: ScenePoint[][];
   /** Nombre de triangles fusionnés. */
   readonly triangles: number;
+  /** Sous-partie de la facette du bâtiment (`userData.facetParts`) : `ouverture`, sinon absente. */
+  readonly part?: FacetPart;
 }
 
 /** Résultat de la fusion d'un mesh. */
@@ -333,15 +336,17 @@ function trianglePlane(welded: Welded, t: number, out: Float64Array): boolean {
   return true;
 }
 
-/** Groupes par numéro de facette (bâtiments), avec l'indice du bâtiment. */
-function facetGroups(mesh: FacetSourceMesh, kept: Uint32Array, welded: Welded): { group: Group; building: number }[] {
-  const byFacet = new Map<number, { group: { corners: number[] }; building: number }>();
+/** Groupes par numéro de facette (bâtiments), avec l'indice du bâtiment et la sous-partie. */
+function facetGroups(mesh: FacetSourceMesh, kept: Uint32Array, welded: Welded): { group: Group; building: number; part?: FacetPart }[] {
+  const byFacet = new Map<number, { group: { corners: number[] }; building: number; part?: FacetPart }>();
   for (let k = 0; k < kept.length; k++) {
     const vertex = kept[k]! * 3;
     const facet = mesh.facetIndex![vertex]!;
     let entry = byFacet.get(facet);
     if (!entry) {
       entry = { group: { corners: [] }, building: mesh.buildingIndex ? mesh.buildingIndex[vertex]! : -1 };
+      const part = FACET_PARTS[mesh.facetParts?.[facet] ?? 0];
+      if (part) entry.part = part;
       byFacet.set(facet, entry);
     }
     entry.group.corners.push(welded.corners[k * 3]!, welded.corners[k * 3 + 1]!, welded.corners[k * 3 + 2]!);
@@ -410,18 +415,18 @@ export function mergeMeshFacets(
   const kept = visibleTriangles(mesh, view);
   if (kept.length === 0) return { facets: [], triangles, trianglesInView: 0, fallbackGroups: 0 };
   const welded = weld(mesh.positions, kept);
-  const groups: { group: Group; building: number }[] = mesh.facetIndex
+  const groups: { group: Group; building: number; part?: FacetPart }[] = mesh.facetIndex
     ? facetGroups(mesh, kept, welded)
     : coplanarGroups(kept, welded, tolerances).map((group) => ({ group, building: -1 }));
   const facets: SceneFacet[] = [];
   let fallbackGroups = 0;
-  for (const { group, building } of groups) {
-    const polygons = groupPolygons(group, welded, mesh, building);
-    if (polygons) facets.push(...polygons);
-    else {
+  for (const { group, building, part } of groups) {
+    let polygons = groupPolygons(group, welded, mesh, building);
+    if (!polygons) {
       fallbackGroups++;
-      facets.push(...trianglePolygons(group, welded, mesh, building));
+      polygons = trianglePolygons(group, welded, mesh, building);
     }
+    facets.push(...(part ? polygons.map((f) => ({ ...f, part })) : polygons));
   }
   return { facets, triangles, trianglesInView: kept.length, fallbackGroups };
 }

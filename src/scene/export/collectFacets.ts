@@ -8,6 +8,7 @@
  */
 import type { Object3D } from 'three';
 import type { ScenePoint } from '../../geo/sceneAxes';
+import type { FacetPart } from '../buildings/types';
 import type { ExportFrame } from '../exportFrame';
 import { SCENE_CATEGORIES, type SceneCategory } from '../palette';
 import { DEFAULT_MERGE_TOLERANCES, mergeMeshFacets, type MergeTolerances, type SceneFacet } from './merge';
@@ -33,6 +34,11 @@ export interface ExportFacet {
   readonly buildingId?: string;
   /** Monuments à modèle détaillé, Pont-Vieux : nom (« Cathédrale Sainte-Cécile d'Albi »). */
   readonly monumentName?: string;
+  /**
+   * Bâtiments du mode Détaillé : `ouverture` pour le fond et les tableaux d'une fenêtre ou
+   * d'une porte (attribut à part : la catégorie reste celle du bâtiment). Absent sinon.
+   */
+  readonly part?: FacetPart;
   /** Normale unitaire de la facette, dans la scène, tournée vers la caméra. */
   readonly normal: ScenePoint;
   /**
@@ -147,6 +153,7 @@ class Collector {
           ...(mesh.kind !== undefined ? { kind: mesh.kind } : {}),
           ...(buildingId !== undefined ? { buildingId } : {}),
           ...(monumentName !== undefined ? { monumentName } : {}),
+          ...(f.part !== undefined ? { part: f.part } : {}),
           normal: f.normal,
           polygon3d: { outer: f.outer, holes: f.holes },
           outer: piece.outer,

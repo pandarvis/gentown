@@ -7,6 +7,7 @@
 import { Group, type Object3D } from 'three';
 import type { Heightmap } from '../../data/terrain';
 import type { ZoneData } from '../../data/zone/types';
+import type { LocalPoint } from '../../geo/types';
 import { buildBuildings, type BuildBuildingsOptions, type BuildingDetail } from '../buildings';
 import { disposeObject } from '../dispose';
 import { buildGround, waterPlanes, type GroundOptions } from '../ground';
@@ -32,6 +33,12 @@ export interface CityOptions {
   readonly detail?: BuildingDetail;
   /** Réglages des bâtiments (`buildBuildings`). */
   readonly buildings?: BuildBuildingsOptions;
+  /**
+   * Point de vue des façades du mode Détaillé (repère local) : seuls les bâtiments à moins
+   * de `FACADE_SETTINGS.maxDistanceM` en ont. Défaut : le centre de la zone (origine du
+   * repère local) ; `null` : tous les bâtiments. `bindCityView` y passe le point visé.
+   */
+  readonly facadeFocus?: LocalPoint | null;
   /**
    * Monuments remplacés par un modèle détaillé (`src/scene/monuments/`) : registre et
    * repère (celui de la zone par défaut). `false` les désactive (bâtiments tous extrudés).
@@ -130,6 +137,10 @@ export function cityBuildSteps(
         ...(flat ? { groundTolerance: 0 } : {}),
         // Niveau de détail (bascule « Simple / Détaillé » de l'interface).
         ...(options.detail ? { detail: options.detail } : {}),
+        // Rues OpenStreetMap (hors tunnels) : la porte d'un bâtiment détaillé va sur le mur qui regarde la plus proche.
+        ...(zoneData.osm ? { streets: zoneData.osm.roads.filter((road) => !road.tunnel).map((road) => road.line) } : {}),
+        // Façades autour du point de vue (budget des grandes zones) : par défaut le centre de la zone.
+        facadeFocus: options.facadeFocus === undefined ? { x: 0, y: 0 } : options.facadeFocus,
         ...options.buildings,
       }),
     // Repère de la zone : reconnaître le Pont-Vieux d'Albi par sa position.

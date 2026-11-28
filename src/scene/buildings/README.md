@@ -10,7 +10,9 @@ const { buildings } = zoneData.buildings!;
 const group = buildBuildings(buildings, zoneData.terrain, {
   simplifyTolerance: 0.75,
   zoneBounds: localBounds(zoneData.frame), // découpe net sur la zone (comme le terrain)
-  detail: 'detaille', // toits à pans ; 'simple' (défaut) : toits plats, le rendu d'origine
+  detail: 'detaille', // toits à pans, façades ; 'simple' (défaut) : toits plats, le rendu d'origine
+  streets: roadLines, // axes des rues (portes du mode Détaillé), facultatif
+  facadeFocus: { x: 0, y: 0 }, // façades autour de ce point (budget), facultatif
 });
 scene.add(group);
 ```
@@ -26,6 +28,10 @@ assemblés dans la vue par `src/scene/city/`.
 - `ground.ts` : altitude du sol et de la base de chaque bâtiment.
 - `roof.ts` : triangulation (earcut de three.js) et toit plat `flatRoof`.
 - `detail.ts` : niveau de détail `BuildingDetail` (`simple` / `detaille`), `detailBuilders`.
+- `facadePlan.ts` : plan des façades d'un bâtiment (`createFacadePlanner`, `FACADE_SETTINGS`) :
+  sorte de chaque mur, fenêtres, porte, coins des bandes.
+- `facade.ts` : géométrie d'un mur en mode Détaillé (`facadeWall`, `createFacadeBuilder`).
+- `facade.albi.test.ts` : mesures sur les vraies données d'Albi (réseau, ignoré par défaut).
 - `roofPlan.ts` : choix du toit d'un bâtiment en mode Détaillé (`planRoof`, `ROOF_SETTINGS`).
 - `roofWings.ts` : décomposition des emprises en L, T, U en ailes rectangulaires.
 - `detailedRoof.ts` : géométrie des toits détaillés (pans, pignons, acrotères), `detailedRoof`.
@@ -105,15 +111,20 @@ données ni bouger la vue (`bindCityView`, `src/scene/city/`).
 
 - **Simple** : exactement le rendu d'avant (murs extrudés, `flatRoof`) : mêmes positions,
   mêmes facettes (testé).
-- **Détaillé** : `detailBuilders('detaille')` donne le toit `createDetailedRoof(stats)` ;
-  `stats.detail` et `stats.roofs` (formes, raisons, acrotères repliés) sont dans le groupe.
+- **Détaillé** : `detailBuilders('detaille', { roofStats, facades, facadeStats })` donne le
+  toit `createDetailedRoof(stats)` et les façades `createFacadeBuilder(contexte)` (voir
+  « Façades du mode Détaillé ») ; `stats.detail`, `stats.roofs` (formes, raisons,
+  acrotères repliés) et `stats.facades` sont dans le groupe. `facades: false` garde les
+  murs extrudés en Détaillé (tests des toits).
 
-Pour les tickets suivants : `DetailBuilders` (`detail.ts`) est l'endroit où ajouter un
-constructeur par famille de détails, appelé par `buildBuildings` comme `roof` :
+`DetailBuilders` (`detail.ts`) est l'endroit où ajouter un constructeur par famille de
+détails, appelé par `buildBuildings` :
 
-- **façades** (fenêtres, portes, corniches) : un `facade` appelé pour chaque mur (côté
-  `a → b`, base, gouttière, pignon éventuel au-dessus), qui renvoie des `Facet` posées
-  devant le mur (légèrement en saillie ou en creux, volumes fermés) ;
+- **toit** (`roof`) : une fois par bâtiment extrudé ;
+- **façades** (`facade`, ticket 2/4) : `facade.plan(...)` une fois par bâtiment (`null` :
+  murs extrudés), puis `facade.wall({ plan, ring, index })` pour chaque mur (côté
+  `ring.points[index] → ring.points[index + 1]`), qui renvoie **toutes** les facettes du
+  mur à la place du mur extrudé ; le pignon au-dessus de la gouttière reste au toit ;
 - **petits volumes** (cheminées, lucarnes, balcons, devantures) : un `extras` appelé par
   bâtiment, qui peut relire le plan du toit (`planRoof` : ailes, faîtages, pente ;
   `fieldHeight` : hauteur du toit en tout point) pour poser une cheminée sur un pan ;
@@ -121,6 +132,90 @@ constructeur par famille de détails, appelé par `buildBuildings` comme `roof` 
   usage, tirages indépendants) ; même bâtiment → mêmes détails.
 
 Le mode Simple ne doit jamais changer : chaque ajout ne vaut que pour `'detaille'`.
+
+## Façades du mode Détaillé
+
+Plan (`facadePlan.ts`), puis géométrie (`facade.ts`), réglages et budget dans
+`FACADE_SETTINGS`. Hasard stable par bâtiment (`buildingRandom`, une `salt` par famille) :
+`fenetres` (largeur ± 8 %), `trame` (espacement ± 10 %), `porte` (travée de la porte).
+
+### Ce que reçoit chaque mur (`WallKind`)
+
+- `mitoyen` : le milieu du mur est à moins de `partyWallDistanceM` (0,5 m) d'une autre
+  emprise (emprises d'origine de tous les bâtiments de la zone, grille de segments ; une
+  autre partie du même bâtiment compte) → **mur nu** : ni fenêtre, ni bande ;
+- `coupe` : côté posé sur le bord de la zone (section de la découpe) → mur nu ;
+- `courte` : moins de `minWallLengthM` (2,5 m) → soubassement et corniche, sans ouverture ;
+- `facade` : tout le reste → fenêtres (et peut-être la porte), soubassement, corniche.
+
+Pas de façades du tout (murs extrudés) pour les constructions légères et la catégorie de
+données `autre` (serres, silos, abris). Monuments extrudés (catégorie `monument` sans
+modèle) : soubassement et corniche, sans ouverture. Monuments à modèle : inchangés.
+
+### Fenêtres et porte
+
+- **Étages** : `nombre_d_etages` BD TOPO, sinon hauteur ÷ `floorHeightM` (3 m), au moins 1 ;
+  ramené pour garder au moins `minFloorHeightM` (2,2 m) par étage. **Une rangée par
+  étage**, dans la hauteur de l'étage (appui à 60 % de la hauteur libre), entre le haut du
+  soubassement et le bas de la corniche ; un étage sans place pour 60 cm de fenêtre n'en a pas.
+- **Trame** : `n = longueur ÷ pas` travées égales (au plus `maxWindowsPerWall` = 12 par
+  rangée), une fenêtre au milieu de chaque travée, au moins `cornerMarginM` (45 cm) de mur
+  de chaque côté. Maison : 0,85 × 1,25 m (plus hautes que larges), pas 3,2 m ; immeuble :
+  1,0 × 1,5 m, pas 2,6 m (trame plus serrée). Volets non modélisés.
+- **Porte** : une par bâtiment (maison ou immeuble), au rez-de-chaussée d'un mur `facade`
+  d'un contour (jamais sur une cour). Le mur choisi est celui dont le milieu est le plus
+  près d'une rue **devant lui** (axes OSM `streets`, à moins de `streetSearchM` = 40 m, du
+  côté extérieur du mur), sinon le plus long. Maison : 0,95 × 2,15 m dans une travée tirée
+  au hasard ; immeuble : entrée de 1,5 × 2,5 m dans la travée du milieu. Seuil sur le
+  haut du soubassement (une marche) ; les fenêtres du rez-de-chaussée qu'elle chevauche
+  sont retirées. Pas de porte si aucun mur ne convient (maison entre deux mitoyennes et
+  coupée par la zone) ou si le rez-de-chaussée est trop bas (`minDoorHeightM`).
+- **Creux** : chaque ouverture est un trou dans la facette du mur, quatre faces de tableau
+  (appui ou seuil, linteau, deux jambages) et un fond, en retrait de `windowDepthM` (15 cm)
+  ou `doorDepthM` (20 cm). Fond et tableaux regardent l'air du creux (testé).
+
+### Soubassement et corniche
+
+Un mur `facade` ou `courte` a trois bandes, chacune un plan vertical décalé du nu du mur :
+**soubassement** (de la base enterrée à 35 cm au-dessus du sol, saillie 5 cm), **mur** (nu,
+percé des ouvertures), **corniche** (30 cm sous la gouttière, débord 18 cm). Faces
+horizontales des ressauts : dessus du soubassement (vers le ciel), dessous et dessus de la
+corniche. Pas de bandes sous `minBandsHeightM` (2,2 m de haut).
+
+- **Coins à onglet** : la bande de deux murs voisins se rejoint à l'intersection des deux
+  murs décalés (`bandCorner`). Un mur nu entre deux murs à bandes suit leurs ressauts à
+  ses deux bouts : son contour a des redents (un seul plan, une facette).
+- **Angles trop aigus** : un coin plus loin que `maxMiterRatio` (2,5) × le débord, des murs
+  alignés de débords différents, ou un mur décalé qui se retourne (trop court entre deux
+  angles rentrants) retirent les bandes des murs concernés (`stats.facades.bandFallbacks`).
+
+### Facettes
+
+- Chaque élément est une facette plane avec son `facetIndex` : plan du soubassement, nu du
+  mur (avec ses trous), corniche, chaque face de ressaut, fond et tableaux de chaque
+  ouverture. **Catégorie inchangée** : celle du bâtiment (`maison`, `immeuble`) ; pas de
+  catégorie « fenêtre ».
+- **Sous-partie `ouverture`** (attribut à part, `Facet.part`) : fond et tableaux des
+  fenêtres et portes. Dans le mesh : `userData.facetParts` (`Uint8Array`, un code par
+  facette, `FACET_PARTS` : 0 aucune, 1 `ouverture`), absent en Simple ; à l'export :
+  `ExportFacet.part` (graver les creux autrement, par exemple).
+- **Triangulation** des plans verticaux : contour et trous sont rectilignes dans le plan du
+  mur ; on les découpe sur la grille de leurs abscisses et altitudes (deux triangles par
+  case pleine). Conforme (aucun sommet au milieu du côté d'un triangle de la facette) et
+  linéaire : earcut reliait des fenêtres alignées par des côtés passant sur leurs coins,
+  et l'export soudait alors les trous d'une rangée en un seul.
+- **Volumes fermés** : aucune arête ouverte hors du dessous (`openEdgeCount`), vérifié sur
+  la ville synthétique, une cour, les données d'Albi des fixtures, découpe comprise.
+
+### Budget (`FACADE_SETTINGS`)
+
+`minWallLengthM`, `maxWindowsPerWall` (par rangée), et `maxDistanceM` (750 m) : seuls les
+bâtiments dont le centre d'emprise est à moins de cette distance du **point de vue**
+(`options.facadeFocus`, repère local) ont des façades ; les autres gardent les murs
+extrudés et leur toit détaillé (`stats.facades.beyondDistance`). Sans `facadeFocus`, pas de
+limite. Dans l'application, le point de vue est le centre de la zone à la construction, puis
+le point visé par la vue (`bindCityView`, `src/scene/city/`) : une zone de 1 km de côté a
+ses façades partout, une zone de 3 km autour de l'endroit regardé.
 
 ### Fonction de toit (`RoofBuilder`)
 
@@ -268,6 +363,25 @@ if (hit && isBuildingMesh(hit.object)) {
 }
 buildingTriangles(mesh, id); // { start, count } : surligner, exporter…
 ```
+
+## Mesures des façades (28/11/2026)
+
+`facade.albi.test.ts` (`buildCity`, Node 26, données réelles centrées sur 2.1426, 43.9285) :
+
+| Zone | Mode | Ville (triangles) | Bâtiments | Construction | Façades |
+| ---- | ---- | ----------------- | --------- | ------------ | ------- |
+| 1 km × 1 km (2 115 bâtiments) | Simple | 81 018 | 33 591 | 175 ms | — |
+| | Détaillé | 1 093 222 | 1 045 795 | 1,2 s | 1 839 bâtiments, 41 553 fenêtres, 1 776 portes ; murs : 5 565 façades, 693 courts, 4 483 mitoyens, 92 coupes |
+| 3 km × 3 km (16 672 bâtiments) | Simple | 469 097 | 231 060 | 0,72 s | — |
+| | Détaillé (façades à 750 m du centre) | 2 330 767 | 2 092 730 | 3,2 s | 3 247 bâtiments, 70 035 fenêtres, 10 468 bâtiments trop loin |
+| | Détaillé, façades partout (`facadeFocus: null`) | 6 409 659 | 6 171 622 | 6,9 s | 13 715 bâtiments, 223 489 fenêtres |
+
+Une fenêtre coûte environ 16 triangles (10 pour le creux, 6 à 7 dans le mur percé), un mur à
+bandes 10 de plus qu'un mur extrudé. Façades partout sur 3 km : 6 millions de triangles,
+environ 600 Mo de sommets et 7 s de construction sans rendre la main ; d'où `maxDistanceM`.
+
+Dans le navigateur (Chrome, `npm run dev`, RTX 2080, fenêtre 1 400 × 850), vue d'ensemble
+puis vues rapprochées : voir `src/scene/city/README.md`.
 
 ## Mesures du mode Détaillé (28/11/2026)
 
