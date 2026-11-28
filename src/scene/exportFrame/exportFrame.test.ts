@@ -126,3 +126,41 @@ describe('exportFrame : contrat de l’export SVG', () => {
     expect(() => parseExportFrame(perspective)).toThrow(/fovDeg/);
   });
 });
+
+describe('exportFrame : niveau de détail des bâtiments (champ facultatif de la version 1)', () => {
+  const withDetail = (detail: 'simple' | 'detaille'): ExportFrame =>
+    buildExportFrame({
+      view: skyView(),
+      projection: 'perspective',
+      format: resolveFormat(DEFAULT_FORMAT_CHOICE),
+      viewport: { width: 1920, height: 1080 },
+      margins: { x: 330, y: 96 },
+      zone: ALBI_ZONE,
+      extent: ALBI_EXTENT,
+      now: NOW,
+      detail,
+    });
+
+  it('noté à la validation, relu à l’identique ; la version reste 1', () => {
+    const frame = withDetail('detaille');
+    expect(frame.version).toBe(1);
+    expect(frame.detail).toBe('detaille');
+    expect(parseExportFrame(serializeExportFrame(frame))).toEqual(frame);
+    expect(parseExportFrame(serializeExportFrame(withDetail('simple'))).detail).toBe('simple');
+  });
+
+  it('un cadrage validé avant ce champ (sans niveau) reste lisible, sans niveau', () => {
+    const old = JSON.parse(serializeExportFrame(frameOf('perspective'))) as Record<string, unknown>;
+    expect('detail' in old).toBe(false);
+    const parsed = parseExportFrame(old);
+    expect(parsed.detail).toBeUndefined();
+    expect('detail' in parsed).toBe(false);
+    expect(parsed).toEqual(frameOf('perspective'));
+  });
+
+  it('refuse un niveau inconnu', () => {
+    const frame = JSON.parse(serializeExportFrame(withDetail('detaille'))) as Record<string, unknown>;
+    frame.detail = 'tres-detaille';
+    expect(() => parseExportFrame(frame)).toThrow(/detail/);
+  });
+});

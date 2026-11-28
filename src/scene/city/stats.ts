@@ -2,7 +2,8 @@
  * Comptes et emprise d'une ville construite, et réglage des ombres de ses meshes.
  * Logique pure, sans WebGL.
  */
-import { Box3, type BufferGeometry, type Object3D } from 'three';
+import { Box3, type BufferGeometry, type Material, type Mesh, type Object3D } from 'three';
+import { drawnTriangleCount } from '../buildings/visibility';
 import { isSceneCategory, SCENE_CATEGORIES, type SceneCategory } from '../palette';
 
 /** Triangles par catégorie et au total. */
@@ -29,7 +30,10 @@ export function triangleCount(geometry: BufferGeometry): number {
   return position ? Math.floor(position.count / 3) : 0;
 }
 
-/** Compte les triangles de `root`, au total et par catégorie. */
+/**
+ * Compte les triangles dessinés de `root`, au total et par catégorie : un mesh dessiné par
+ * morceaux (bâtiments masqués, voir `setHiddenBuildings`) ne compte que ses morceaux.
+ */
 export function cityStats(root: Object3D): CityStats {
   const byCategory = Object.fromEntries(SCENE_CATEGORIES.map((c) => [c, 0])) as Record<SceneCategory, number>;
   let triangles = 0;
@@ -37,7 +41,7 @@ export function cityStats(root: Object3D): CityStats {
   root.traverse((object) => {
     const geometry = (object as { geometry?: BufferGeometry }).geometry;
     if (!(object as { isMesh?: boolean }).isMesh || !geometry) return;
-    const count = triangleCount(geometry);
+    const count = drawnTriangleCount(object as Mesh<BufferGeometry, Material | Material[]>);
     meshes++;
     triangles += count;
     const category = object.userData.category;

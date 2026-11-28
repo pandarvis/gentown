@@ -9,6 +9,7 @@
 import type { Object3D } from 'three';
 import type { ScenePoint } from '../../geo/sceneAxes';
 import type { FacetPart } from '../buildings/types';
+import { buildExportCity, buildExportCityAsync, type ExportCity, type ExportCityStats } from '../city/exportCity';
 import type { ExportFrame } from '../exportFrame';
 import { SCENE_CATEGORIES, type SceneCategory } from '../palette';
 import { DEFAULT_MERGE_TOLERANCES, mergeMeshFacets, type MergeTolerances, type SceneFacet } from './merge';
@@ -69,6 +70,13 @@ export interface ExportFacet {
 export interface CollectFacetsOptions {
   /** Tolérances de la fusion du terrain, des routes, de l'eau et de la végétation. */
   readonly tolerances?: Partial<MergeTolerances>;
+  /**
+   * Bâtiments du cadre au niveau complet (défaut : oui). Pour une ville de `buildCity`, la
+   * collecte lit sa version d'export (`buildExportCity`) : en Détaillé, tous les bâtiments
+   * vus dans le cadre ont façades et petits volumes, même ceux que le détail par proximité
+   * affiche en version légère. `false` : la ville telle qu'elle est affichée.
+   */
+  readonly completeBuildings?: boolean;
 }
 
 /** Comptes et durées d'une collecte. */
@@ -89,8 +97,19 @@ export interface CollectFacetsStats {
   readonly clippedFacets: number;
   /** Facettes rendues par catégorie. */
   readonly byCategory: Readonly<Record<SceneCategory, number>>;
-  /** Durées (ms) : lecture des meshes, fusion, découpe et projection, total. */
-  readonly timings: { readonly extractMs: number; readonly mergeMs: number; readonly projectMs: number; readonly totalMs: number };
+  /**
+   * Durées (ms) : bâtiments du cadre construits au niveau complet (`prepareMs`), lecture des
+   * meshes, fusion, découpe et projection, total.
+   */
+  readonly timings: {
+    readonly prepareMs: number;
+    readonly extractMs: number;
+    readonly mergeMs: number;
+    readonly projectMs: number;
+    readonly totalMs: number;
+  };
+  /** Version d'export de la ville (bâtiments du cadre au niveau complet), si la collecte l'a demandée. */
+  readonly exportCity?: ExportCityStats;
 }
 
 export interface CollectFacetsResult {
@@ -116,6 +135,8 @@ class Collector {
   private base = 0;
   fallbackGroups = 0;
   clippedFacets = 0;
+  prepareMs = 0;
+  exportCity: ExportCityStats | undefined;
   extractMs = 0;
   mergeMs = 0;
   projectMs = 0;
@@ -183,7 +204,8 @@ class Collector {
         facets: this.facets.length,
         clippedFacets: this.clippedFacets,
         byCategory: { ...this.byCategory },
-        timings: { extractMs: this.extractMs, mergeMs: this.mergeMs, projectMs: this.projectMs, totalMs: now() - started },
+        timings: { prepareMs: this.prepareMs, extractMs: this.extractMs, mergeMs: this.mergeMs, projectMs: this.projectMs, totalMs: now() - started },
+        ...(this.exportCity ? { exportCity: this.exportCity } : {}),
       },
     };
   }
@@ -196,16 +218,32 @@ function sourcesOf(city: FacetCity, collector: Collector): readonly FacetSourceM
   return meshes;
 }
 
+/** Vrai si la collecte doit passer par la version d'export de la ville. */
+function wantsExportCity(city: FacetCity, options: CollectFacetsOptions): city is Object3D {
+  return !Array.isArray(city) && options.completeBuildings !== false;
+}
+
 /** Facettes visibles dans le cadre, avec les comptes et les durées. */
 export function collectFacetsWithStats(city: FacetCity, frame: ExportFrame, options: CollectFacetsOptions = {}): CollectFacetsResult {
   const started = now();
   const collector = new Collector(frame, options);
-  const meshes = sourcesOf(city, collector);
-  for (const mesh of meshes) {
-    const facets = collector.merge(mesh);
-    collector.project(facets, 0, facets.length);
+  let prepared: ExportCity | null = null;
+  if (wantsExportCity(city, options)) {
+    const t0 = now();
+    prepared = buildExportCity(city, frame);
+    collector.prepareMs = now() - t0;
+    collector.exportCity = prepared.stats;
   }
-  return collector.result(meshes.length, started);
+  try {
+    const meshes = sourcesOf(prepared ? prepared.group : city, collector);
+    for (const mesh of meshes) {
+      const facets = collector.merge(mesh);
+      collector.project(facets, 0, facets.length);
+    }
+    return collector.result(meshes.length, started);
+  } finally {
+    prepared?.dispose();
+  }
 }
 
 /**
@@ -213,6 +251,10 @@ export function collectFacetsWithStats(city: FacetCity, frame: ExportFrame, opti
  * pièce : un polygone fermé par facette (ou par morceau de facette coupée par le cadre),
  * avec sa catégorie, son origine et sa profondeur. Dans l'ordre des meshes de la ville
  * (relief, bâtiments, sol), non trié par profondeur.
+ *
+ * Les bâtiments vus dans le cadre sont au niveau de détail complet (`frame.detail`, sinon
+ * celui de la ville) : en Détaillé, façades et petits volumes partout dans le cadre, même
+ * loin du point visé (`options.completeBuildings`).
  */
 export function collectFacets(city: FacetCity, frame: ExportFrame, options: CollectFacetsOptions = {}): ExportFacet[] {
   return collectFacetsWithStats(city, frame, options).facets;
@@ -254,17 +296,29 @@ export async function collectFacetsAsync(
     if (options.signal?.aborted) throw abortError();
   };
   check();
-  const meshes = sourcesOf(city, collector);
-  for (const [index, mesh] of meshes.entries()) {
-    await pause();
+  let prepared: ExportCity | null = null;
+  if (wantsExportCity(city, options)) {
+    const t0 = now();
+    prepared = await buildExportCityAsync(city, frame, { pause, signal: options.signal });
+    collector.prepareMs = now() - t0;
+    collector.exportCity = prepared.stats;
+  }
+  try {
     check();
-    const facets = collector.merge(mesh);
-    for (let from = 0; from < facets.length; from += batch) {
+    const meshes = sourcesOf(prepared ? prepared.group : city, collector);
+    for (const [index, mesh] of meshes.entries()) {
       await pause();
       check();
-      collector.project(facets, from, Math.min(facets.length, from + batch));
+      const facets = collector.merge(mesh);
+      for (let from = 0; from < facets.length; from += batch) {
+        await pause();
+        check();
+        collector.project(facets, from, Math.min(facets.length, from + batch));
+      }
+      options.onProgress?.((index + 1) / meshes.length);
     }
-    options.onProgress?.((index + 1) / meshes.length);
+    return collector.result(meshes.length, started);
+  } finally {
+    prepared?.dispose();
   }
-  return collector.result(meshes.length, started);
 }

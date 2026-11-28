@@ -10,6 +10,7 @@ import type { ZoneSource } from '../../data/zone';
 import type { LocalBBox, LocalPoint } from '../../geo/types';
 import { PALETTE } from '../palette';
 import type { BuildingDetail } from './detail';
+import type { FacadeContext } from './facadePlan';
 
 /** Catégorie d'un bâtiment dans la scène (et plus tard dans l'export SVG). */
 export type BuildingSceneCategory = 'maison' | 'immeuble' | 'monument';
@@ -139,6 +140,14 @@ export interface BuildBuildingsOptions {
    * tous. `buildCity` y passe le centre de la zone, ou le point visé par la vue.
    */
   readonly facadeFocus?: LocalPoint | null;
+  /**
+   * Ville des façades et petits volumes (voisins, rues, zone, point de vue), partagée entre
+   * plusieurs constructions : ses index (emprises, rues) ne sont calculés qu'une fois. Les
+   * tuiles de détail de la ville (`src/scene/city/detailTiles.ts`) construisent chacune une
+   * partie des bâtiments avec, pour voisins, tous ceux de la zone. Quand il est donné, il
+   * remplace `streets` et `facadeFocus` (et `zoneBounds` pour les murs coupés).
+   */
+  readonly facadeContext?: FacadeContext;
 }
 
 /** Ce que reçoit `BuildingModel.build`. */

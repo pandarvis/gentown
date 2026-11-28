@@ -6,7 +6,7 @@
  * Module pur, sans WebGL.
  */
 import { Matrix4, Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
-import { BUILDING_INDEX_ATTRIBUTE, FACET_INDEX_ATTRIBUTE } from '../buildings';
+import { BUILDING_INDEX_ATTRIBUTE, drawnTriangleRanges, FACET_INDEX_ATTRIBUTE, type TriangleRange } from '../buildings';
 import { PONT_VIEUX_ALBI } from '../ground/pontVieux';
 import { isSceneCategory, type SceneCategory } from '../palette';
 
@@ -77,9 +77,23 @@ function worldPositions(mesh: Mesh, geometry: BufferGeometry): Float32Array | Fl
 
 const IDENTITY = new Matrix4();
 
+/** Garde, d'un tableau par sommet (`perVertex` nombres par sommet), les triangles des morceaux `ranges`. */
+function pickTriangles<T extends Float32Array | Float64Array | Uint32Array>(array: T, perVertex: number, ranges: readonly TriangleRange[]): T {
+  const per = perVertex * 3;
+  const out = new (array.constructor as { new (n: number): T })(ranges.reduce((sum, r) => sum + r.count, 0) * per);
+  let at = 0;
+  for (const r of ranges) {
+    out.set(array.subarray(r.start * per, (r.start + r.count) * per), at);
+    at += r.count * per;
+  }
+  return out;
+}
+
 /**
  * Meshes visibles de la ville qui portent une catégorie de l'export (`userData.category`),
- * dans l'ordre du graphe de scène.
+ * dans l'ordre du graphe de scène. Comme à l'écran, un mesh dessiné par morceaux
+ * (`geometry.groups` et matériau en tableau : bâtiments masqués du détail par proximité)
+ * ne donne que les triangles de ses morceaux visibles.
  */
 export function facetSourcesOf(city: Object3D): FacetSourceMesh[] {
   city.updateMatrixWorld(true);
@@ -93,16 +107,23 @@ export function facetSourcesOf(city: Object3D): FacetSourceMesh[] {
     const userData = mesh.userData as Record<string, unknown>;
     const kind = typeof userData.kind === 'string' ? userData.kind : undefined;
     const buildingIds = Array.isArray(userData.buildingIds) ? (userData.buildingIds as string[]) : undefined;
+    const ranges = drawnTriangleRanges(mesh);
+    const pick = <T extends Float32Array | Float64Array | Uint32Array>(array: T, perVertex: number): T =>
+      ranges ? pickTriangles(array, perVertex, ranges) : array;
+    const ints = (name: string): Uint32Array | undefined => {
+      const values = uintAttribute(geometry, name);
+      return values ? pick(values, 1) : undefined;
+    };
     out.push({
       name: mesh.name,
       category: userData.category as SceneCategory,
       source: typeof userData.source === 'string' ? userData.source : '',
       ...(kind !== undefined ? { kind } : {}),
-      positions: worldPositions(mesh, geometry),
+      positions: pick(worldPositions(mesh, geometry), 3),
       ...(buildingIds
         ? {
-            facetIndex: uintAttribute(geometry, FACET_INDEX_ATTRIBUTE),
-            buildingIndex: uintAttribute(geometry, BUILDING_INDEX_ATTRIBUTE),
+            facetIndex: ints(FACET_INDEX_ATTRIBUTE),
+            buildingIndex: ints(BUILDING_INDEX_ATTRIBUTE),
             buildingIds,
             modelNames: (userData.modelNames as Record<string, string> | undefined) ?? {},
             ...(userData.facetParts instanceof Uint8Array ? { facetParts: userData.facetParts.slice() } : {}),

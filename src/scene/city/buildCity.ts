@@ -8,7 +8,7 @@ import { Group, type Object3D } from 'three';
 import type { Heightmap } from '../../data/terrain';
 import type { ZoneData } from '../../data/zone/types';
 import type { LocalPoint } from '../../geo/types';
-import { buildBuildings, type BuildBuildingsOptions, type BuildingDetail } from '../buildings';
+import { PROXIMITY_SETTINGS, type BuildBuildingsOptions, type BuildingDetail, type ProximitySettings } from '../buildings';
 import { disposeObject } from '../dispose';
 import { buildGround, waterPlanes, type GroundOptions } from '../ground';
 import { monumentModels, type MonumentOptions } from '../monuments';
@@ -16,6 +16,7 @@ import { applyPalette, type Palette } from '../palette';
 import { buildTerrain, type TerrainMeshOptions, type TerrainWaterSurface } from '../terrain';
 import { CITY_LAYER_LABELS, FLAT_RELIEF_STEP_M, flatRelief, planCity, type CityLayer, type CityPlan } from './plan';
 import { applyShadowFlags, cityStats, sceneExtent, type CityStats, type SceneExtent } from './stats';
+import { createCityBuildings, type CityDetails } from './detailTiles';
 import { cityWalkInputs } from './walk';
 import type { WalkInputs } from '../navigation/walkSurface';
 
@@ -34,11 +35,17 @@ export interface CityOptions {
   /** Réglages des bâtiments (`buildBuildings`). */
   readonly buildings?: BuildBuildingsOptions;
   /**
-   * Point de vue des façades du mode Détaillé (repère local) : seuls les bâtiments à moins
-   * de `FACADE_SETTINGS.maxDistanceM` en ont. Défaut : le centre de la zone (origine du
-   * repère local) ; `null` : tous les bâtiments. `bindCityView` y passe le point visé.
+   * Point visé de départ du détail par proximité du mode Détaillé (repère local) : les
+   * tuiles autour reçoivent façades et petits volumes (`detailTiles.ts`). Défaut : le centre
+   * de la zone (origine du repère local) ; `null` : tous les bâtiments, d'un bloc (pas de
+   * proximité). `bindCityView` y passe le point visé quand la vue est gardée.
    */
   readonly facadeFocus?: LocalPoint | null;
+  /**
+   * Détail par proximité du mode Détaillé : réglages (`PROXIMITY_SETTINGS` par défaut :
+   * tuiles de 250 m, rayon de 500 m) ou `false` pour tout construire d'un bloc.
+   */
+  readonly proximity?: Partial<ProximitySettings> | false;
   /**
    * Monuments remplacés par un modèle détaillé (`src/scene/monuments/`) : registre et
    * repère (celui de la zone par défaut). `false` les désactive (bâtiments tous extrudés).
@@ -70,6 +77,12 @@ export interface CityUserData {
   readonly extent: SceneExtent | null;
   /** Sol de marche de la vue piéton (relief, bâtiments, eau, ponts), `null` si inconnu. */
   readonly walk: WalkInputs | null;
+  /**
+   * Bâtiments : niveau de détail, tuiles détaillées autour du point visé (`update`), et de
+   * quoi construire au niveau complet les bâtiments d'un cadre (export, `exportCity.ts`).
+   * `null` sans bâtiments (source absente ou en échec).
+   */
+  readonly details: CityDetails | null;
 }
 
 export type CityGroup = Group & { userData: CityUserData };
@@ -110,12 +123,20 @@ export function terrainWater(zoneData: ZoneData, relief: Heightmap, options: Cit
 export function cityBuildSteps(
   zoneData: ZoneData,
   options: CityOptions = {},
-): { plan: CityPlan; steps: CityStep[]; walk(layers: readonly Object3D[]): WalkInputs | null } {
+  build: { readonly deferDetail?: boolean } = {},
+): {
+  plan: CityPlan;
+  steps: CityStep[];
+  walk(layers: readonly Object3D[]): WalkInputs | null;
+  /** Bâtiments construits (après l'étape `batiments`), sinon `null`. */
+  details(): CityDetails | null;
+} {
   const plan = planCity(zoneData, { flatAltitude: options.flatAltitude });
   const flat = plan.terrain === 'plat';
   let relief: Heightmap | null = null;
   const getRelief = (): Heightmap => (relief ??= reliefOf(zoneData, plan));
   let water: TerrainWaterSurface[] | null = null;
+  let details: CityDetails | null = null;
   const getWater = (): TerrainWaterSurface[] => (water ??= terrainWater(zoneData, getRelief(), options));
 
   const run: Record<CityLayer, () => Object3D> = {
@@ -128,21 +149,33 @@ export function cityBuildSteps(
         ...options.terrain,
       }),
     // Sol plat : chaque bâtiment est posé dessus, même si son altitude IGN en diffère.
-    batiments: () =>
-      buildBuildings(zoneData.buildings!.buildings, getRelief(), {
-        // Découpés net sur l'emprise de la zone, celle du terrain (`clipToZone: false` pour garder les bâtiments entiers).
-        zoneBounds: plan.bounds,
-        // Monuments connus remplacés par leur modèle détaillé (`monuments: false` pour les désactiver).
-        models: options.monuments === false ? null : monumentModels({ frame: zoneData.frame, ...options.monuments }),
-        ...(flat ? { groundTolerance: 0 } : {}),
-        // Niveau de détail (bascule « Simple / Détaillé » de l'interface).
-        ...(options.detail ? { detail: options.detail } : {}),
-        // Rues OpenStreetMap (hors tunnels) : la porte d'un bâtiment détaillé va sur le mur qui regarde la plus proche.
-        ...(zoneData.osm ? { streets: zoneData.osm.roads.filter((road) => !road.tunnel).map((road) => road.line) } : {}),
-        // Façades autour du point de vue (budget des grandes zones) : par défaut le centre de la zone.
-        facadeFocus: options.facadeFocus === undefined ? { x: 0, y: 0 } : options.facadeFocus,
-        ...options.buildings,
-      }),
+    batiments: () => {
+      details = null;
+      const built = createCityBuildings({
+        buildings: zoneData.buildings!.buildings,
+        heightmap: getRelief(),
+        options: {
+          // Découpés net sur l'emprise de la zone, celle du terrain (`clipToZone: false` pour garder les bâtiments entiers).
+          zoneBounds: plan.bounds,
+          // Monuments connus remplacés par leur modèle détaillé (`monuments: false` pour les désactiver).
+          models: options.monuments === false ? null : monumentModels({ frame: zoneData.frame, ...options.monuments }),
+          ...(flat ? { groundTolerance: 0 } : {}),
+          // Niveau de détail (bascule « Simple / Détaillé » de l'interface).
+          ...(options.detail ? { detail: options.detail } : {}),
+          // Rues OpenStreetMap (hors tunnels) : la porte d'un bâtiment détaillé va sur le mur qui regarde la plus proche.
+          ...(zoneData.osm ? { streets: zoneData.osm.roads.filter((road) => !road.tunnel).map((road) => road.line) } : {}),
+          ...options.buildings,
+        },
+        // Détail par proximité (mode Détaillé) : façades et petits volumes dans les tuiles proches du point visé.
+        proximity: options.proximity === false || options.facadeFocus === null ? null : { ...PROXIMITY_SETTINGS, ...options.proximity },
+        focus: options.facadeFocus === undefined ? { x: 0, y: 0 } : options.facadeFocus,
+        palette: options.palette,
+        // `buildCityAsync` construit les tuiles de départ en tranches, après cette étape.
+        deferTiles: build.deferDetail === true,
+      });
+      details = built;
+      return built.group;
+    },
     // Repère de la zone : reconnaître le Pont-Vieux d'Albi par sa position.
     sol: () => buildGround(zoneData.osm!, getRelief(), { geoFrame: zoneData.frame, ...options.ground }),
   };
@@ -157,7 +190,7 @@ export function cityBuildSteps(
       return null;
     }
   };
-  return { plan, steps, walk };
+  return { plan, steps, walk, details: () => details };
 }
 
 function errorMessage(error: unknown): string {
@@ -187,6 +220,7 @@ export function assembleCity(
   layers: readonly (Object3D | CityFailure)[],
   options: Pick<CityOptions, 'palette'> = {},
   walk: ((layers: readonly Object3D[]) => WalkInputs | null) | null = null,
+  details: CityDetails | null = null,
 ): CityGroup {
   const group = new Group() as CityGroup;
   group.name = CITY_NAME;
@@ -206,6 +240,8 @@ export function assembleCity(
     failures,
     extent: sceneExtent(group),
     walk: walk ? walk(built) : null,
+    // Bâtiments en échec : pas de détails.
+    details: details && built.includes(details.group) ? details : null,
   };
   return group;
 }
@@ -218,8 +254,9 @@ export function assembleCity(
  * lève une erreur ne fait que manquer ; sans relief, tout est posé sur un sol plat.
  */
 export function buildCity(zoneData: ZoneData, options: CityOptions = {}): CityGroup {
-  const { plan, steps, walk } = cityBuildSteps(zoneData, options);
-  return assembleCity(plan, steps.map(runStep), options, walk);
+  const { plan, steps, walk, details } = cityBuildSteps(zoneData, options);
+  const layers = steps.map(runStep);
+  return assembleCity(plan, layers, options, walk, details());
 }
 
 /** Crochets de `buildCityAsync`. */
@@ -259,7 +296,7 @@ export async function buildCityAsync(
   hooks: BuildCityHooks = {},
 ): Promise<CityGroup> {
   const pause = hooks.pause ?? nextFrame;
-  const { plan, steps, walk } = cityBuildSteps(zoneData, options);
+  const { plan, steps, walk, details } = cityBuildSteps(zoneData, options, { deferDetail: true });
   const built: (Object3D | CityFailure)[] = [];
   const release = (): void => {
     for (const layer of built) if (!isFailure(layer)) disposeObject(layer);
@@ -272,10 +309,25 @@ export async function buildCityAsync(
       throw abortError();
     }
     built.push(runStep(step));
+    // Tuiles détaillées de départ autour du point visé, en tranches (l'interface reste fluide).
+    const layerDetails = step.layer === 'batiments' ? details() : null;
+    if (layerDetails) {
+      try {
+        await layerDetails.update(layerDetails.focus(), {
+          pause: async () => {
+            await pause();
+            // Construction annulée : les tuiles s'arrêtent là (tout est libéré plus bas).
+            if (hooks.signal?.aborted) layerDetails.dispose();
+          },
+        });
+      } catch (cause) {
+        console.error('Construction de la ville : tuiles détaillées incomplètes.', cause);
+      }
+    }
   }
   if (hooks.signal?.aborted) {
     release();
     throw abortError();
   }
-  return assembleCity(plan, built, options, walk);
+  return assembleCity(plan, built, options, walk, details());
 }

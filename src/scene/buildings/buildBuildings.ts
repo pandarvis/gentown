@@ -29,6 +29,7 @@ import {
   SCENE_CATEGORY_OF,
   type BuildBuildingsOptions,
   type BuildingModel,
+  type BuildingModelProvider,
   type BuildingSceneCategory,
   type FacetPart,
   type LocalPoint3,
@@ -282,6 +283,36 @@ export function buildBuildings(
   heightmap: Heightmap | null,
   options: BuildBuildingsOptions = {},
 ): Group {
+  const builder = createBuildingsBuilder(buildings, heightmap, options);
+  for (const building of buildings) builder.add(building);
+  return builder.finish();
+}
+
+/**
+ * Construction pas à pas de `buildBuildings` : `add(building)` construit un bâtiment (dans
+ * l'ordre voulu, chacun une fois au plus), `finish()` renvoie le groupe. Permet de découper
+ * le travail (rendre la main au navigateur entre deux bâtiments) ; `buildBuildings` en est
+ * la boucle complète.
+ */
+export interface BuildingsBuilder {
+  /** Construit un bâtiment (ajouté aux meshes de `finish`). */
+  add(building: Building): void;
+  /** Nombre de bâtiments reçus par `add`. */
+  readonly added: number;
+  /** Le groupe `buildings` des bâtiments reçus (même forme que `buildBuildings`). */
+  finish(): Group;
+}
+
+/**
+ * Voir `BuildingsBuilder`. `buildings` : tous les bâtiments que le constructeur peut
+ * recevoir (modèles détaillés cherchés parmi eux ; voisins des façades, sauf
+ * `options.facadeContext`).
+ */
+export function createBuildingsBuilder(
+  buildings: readonly Building[],
+  heightmap: Heightmap | null,
+  options: BuildBuildingsOptions = {},
+): BuildingsBuilder {
   const simplifyTolerance = options.simplifyTolerance ?? DEFAULT_SIMPLIFY_TOLERANCE_M;
   const minArea = options.minArea ?? DEFAULT_MIN_AREA_M2;
   const groundOptions = {
@@ -297,7 +328,13 @@ export function buildBuildings(
   const withExtras = detail !== 'simple' && (options.extras ?? options.facades !== false);
   const extrasStats: ExtrasStats | null = withExtras ? emptyExtrasStats() : null;
   // Façades et petits volumes : voisins (murs mitoyens), rues (portes, côté rue), zone (murs coupés), point de vue.
-  const context: FacadeContext = { buildings, streets: options.streets ?? null, zone, focus: options.facadeFocus ?? null };
+  // Un contexte partagé (`facadeContext`) garde ses index d'une construction à l'autre (tuiles de détail).
+  const context: FacadeContext = options.facadeContext ?? {
+    buildings,
+    streets: options.streets ?? null,
+    zone,
+    focus: options.facadeFocus ?? null,
+  };
   const builders = detailBuilders(detail, {
     roofStats,
     facades: context,
@@ -312,24 +349,7 @@ export function buildBuildings(
 
   // Modèles détaillés : seuls ceux qui tiennent entièrement dans la zone sont construits
   // (un modèle ne se découpe pas) ; les autres bâtiments gardent l'extrusion découpée.
-  const models = new Map<string, BuildingModel>();
-  let modelsAtEdge = 0;
-  if (options.models) {
-    const byId = new Map(buildings.map((b) => [b.id, b]));
-    for (const [id, model] of options.models(buildings)) {
-      const building = byId.get(id);
-      if (!building) continue;
-      if (zone && !(boundsInside(building.bounds, zone) && boundsInside(footprintBounds(model.footprint), zone))) {
-        modelsAtEdge++;
-        continue;
-      }
-      models.set(id, model);
-    }
-  }
-  const absorbedIds = new Set<string>();
-  for (const model of models.values()) {
-    for (const id of model.absorbs ?? []) if (!models.has(id)) absorbedIds.add(id);
-  }
+  const { models, absorbed: absorbedIds, atEdge: modelsAtEdge } = resolveModels(buildings, options.models ?? null, zone);
 
   const buffers = new Map<BuildingSceneCategory, CategoryBuffer>();
   const bufferOf = (category: BuildingSceneCategory): CategoryBuffer => {
@@ -351,10 +371,12 @@ export function buildBuildings(
   let verticesBefore = 0;
   let verticesAfter = 0;
 
-  for (const building of buildings) {
+  let added = 0;
+  const add = (building: Building): void => {
+    added++;
     if (absorbedIds.has(building.id)) {
       absorbed++;
-      continue;
+      return;
     }
     const model = models.get(building.id);
     if (model) {
@@ -368,20 +390,20 @@ export function buildBuildings(
       byCategory[category]++;
       groundSources[source]++;
       modelsBuilt++;
-      continue;
+      return;
     }
     if (!(building.height > 0) || !Number.isFinite(building.height)) {
       invalid++;
-      continue;
+      return;
     }
     if (zone && !boundsOverlap(building.bounds, zone)) {
       outside++;
-      continue;
+      return;
     }
     let polygons = simplifyFootprint(building.footprint, simplifyTolerance, minArea);
     if (polygons.length === 0) {
       tooSmall++;
-      continue;
+      return;
     }
     let cut = false;
     if (zone) {
@@ -389,14 +411,14 @@ export function buildBuildings(
       const result = clipFootprint(polygons, zone);
       if (result.polygons.length === 0) {
         outside++;
-        continue;
+        return;
       }
       if (result.clipped) {
         cut = true;
         polygons = dropSmallParts(result.polygons, minArea);
         if (polygons.length === 0) {
           tooSmall++;
-          continue;
+          return;
         }
       }
     }
@@ -444,39 +466,89 @@ export function buildBuildings(
     byCategory[category]++;
     groundSources[source]++;
     if (cut) clipped++;
-  }
-
-  const group = new Group();
-  group.name = 'buildings';
-  let triangles = 0;
-  for (const category of BUILDING_SCENE_CATEGORIES) {
-    const buffer = buffers.get(category);
-    if (!buffer || buffer.triangles === 0) continue;
-    triangles += buffer.triangles;
-    group.add(buffer.toMesh(category));
-  }
-  const userData: BuildingsGroupUserData = {
-    source: BUILDINGS_SOURCE,
-    stats: {
-      input: buildings.length,
-      built: byCategory.maison + byCategory.immeuble + byCategory.monument,
-      tooSmall,
-      invalid,
-      outside,
-      clipped,
-      models: modelsBuilt,
-      modelsAtEdge,
-      absorbed,
-      byCategory,
-      groundSources,
-      footprintVertices: { before: verticesBefore, after: verticesAfter },
-      triangles,
-      detail,
-      roofs: roofStats,
-      facades: facadeStats,
-      extras: extrasStats,
-    },
   };
-  group.userData = userData;
-  return group;
+
+  const finish = (): Group => {
+    const group = new Group();
+    group.name = 'buildings';
+    let triangles = 0;
+    for (const category of BUILDING_SCENE_CATEGORIES) {
+      const buffer = buffers.get(category);
+      if (!buffer || buffer.triangles === 0) continue;
+      triangles += buffer.triangles;
+      group.add(buffer.toMesh(category));
+    }
+    const userData: BuildingsGroupUserData = {
+      source: BUILDINGS_SOURCE,
+      stats: {
+        input: added,
+        built: byCategory.maison + byCategory.immeuble + byCategory.monument,
+        tooSmall,
+        invalid,
+        outside,
+        clipped,
+        models: modelsBuilt,
+        modelsAtEdge,
+        absorbed,
+        byCategory,
+        groundSources,
+        footprintVertices: { before: verticesBefore, after: verticesAfter },
+        triangles,
+        detail,
+        roofs: roofStats,
+        facades: facadeStats,
+        extras: extrasStats,
+      },
+    };
+    group.userData = userData;
+    return group;
+  };
+
+  return {
+    add,
+    get added() {
+      return added;
+    },
+    finish,
+  };
+}
+
+/** Modèles détaillés retenus, bâtiments qu'ils absorbent, modèles refusés au bord de la zone. */
+export interface ResolvedModels {
+  readonly models: ReadonlyMap<string, BuildingModel>;
+  /** Bâtiments remplacés par le modèle d'un autre : jamais construits. */
+  readonly absorbed: ReadonlySet<string>;
+  /** Modèles non construits car leur emprise sort de la zone. */
+  readonly atEdge: number;
+}
+
+/**
+ * Modèles détaillés à construire (`options.models`, appelé une fois avec tous les
+ * bâtiments) : seuls ceux qui tiennent entièrement dans la zone (un modèle ne se découpe
+ * pas) ; et les bâtiments qu'ils absorbent.
+ */
+export function resolveModels(
+  buildings: readonly Building[],
+  provider: BuildingModelProvider | null,
+  zone: LocalBBox | null,
+): ResolvedModels {
+  const models = new Map<string, BuildingModel>();
+  let atEdge = 0;
+  if (provider) {
+    const byId = new Map(buildings.map((b) => [b.id, b]));
+    for (const [id, model] of provider(buildings)) {
+      const building = byId.get(id);
+      if (!building) continue;
+      if (zone && !(boundsInside(building.bounds, zone) && boundsInside(footprintBounds(model.footprint), zone))) {
+        atEdge++;
+        continue;
+      }
+      models.set(id, model);
+    }
+  }
+  const absorbed = new Set<string>();
+  for (const model of models.values()) {
+    for (const id of model.absorbs ?? []) if (!models.has(id)) absorbed.add(id);
+  }
+  return { models, absorbed, atEdge };
 }
