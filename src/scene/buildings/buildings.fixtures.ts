@@ -145,3 +145,74 @@ function noisyRect(
   }
   return clockwise ? ring.reverse() : ring;
 }
+
+/**
+ * Arêtes du maillage d'un mesh de bâtiments qui ne sont bordées que d'un côté, bâtiment
+ * par bâtiment, hors du dessous (à l'altitude `baseY` de la scène, jamais construit) :
+ * 0 pour des volumes fermés. Une jonction en T (un sommet posé au milieu de l'arête d'en
+ * face, géométriquement sans fente) n'est pas une ouverture. Sommets comparés au dixième
+ * de millimètre.
+ */
+export function openEdgeCount(
+  mesh: { geometry: { getAttribute(name: string): { count: number; getX(i: number): number; getY(i: number): number; getZ(i: number): number } }; userData: { triangleStarts?: Uint32Array } },
+  baseY: number,
+): number {
+  const position = mesh.geometry.getAttribute('position');
+  const starts = mesh.userData.triangleStarts ?? Uint32Array.from([0, position.count / 3]);
+  const q = (v: number): number => Math.round(v * 1e4);
+  type P = readonly [number, number, number];
+  const keyOf = (p: P): string => p.join(',');
+  let open = 0;
+  for (let b = 0; b + 1 < starts.length; b++) {
+    const edges = new Map<string, { a: P; b: P; n: number }>();
+    const addEdge = (a: P, c: P): void => {
+      const backward = `${keyOf(c)}>${keyOf(a)}`;
+      const back = edges.get(backward);
+      if (back && back.n > 0) {
+        back.n--;
+        return;
+      }
+      const forward = `${keyOf(a)}>${keyOf(c)}`;
+      const entry = edges.get(forward);
+      if (entry) entry.n++;
+      else edges.set(forward, { a, b: c, n: 1 });
+    };
+    for (let t = starts[b]! * 3; t < starts[b + 1]! * 3; t += 3) {
+      for (let k = 0; k < 3; k++) {
+        const i = t + k;
+        const j = t + ((k + 1) % 3);
+        const a: P = [q(position.getX(i)), q(position.getY(i)), q(position.getZ(i))];
+        const c: P = [q(position.getX(j)), q(position.getY(j)), q(position.getZ(j))];
+        if (Math.abs(position.getY(i) - baseY) < 1e-3 && Math.abs(position.getY(j) - baseY) < 1e-3) continue;
+        if (keyOf(a) === keyOf(c)) continue;
+        addEdge(a, c);
+      }
+    }
+    // Jonctions en T : chaque arête restée seule est coupée aux sommets posés dessus, puis on recompte.
+    const loose = [...edges.values()].filter((e) => e.n > 0);
+    if (loose.length === 0) continue;
+    const vertices = new Map<string, P>();
+    for (const e of loose) {
+      vertices.set(keyOf(e.a), e.a);
+      vertices.set(keyOf(e.b), e.b);
+    }
+    edges.clear();
+    for (const e of loose) {
+      const d = [e.b[0] - e.a[0], e.b[1] - e.a[1], e.b[2] - e.a[2]] as const;
+      const length2 = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
+      const cuts: { r: number; p: P }[] = [];
+      for (const p of vertices.values()) {
+        const w = [p[0] - e.a[0], p[1] - e.a[1], p[2] - e.a[2]] as const;
+        const r = (w[0] * d[0] + w[1] * d[1] + w[2] * d[2]) / length2;
+        if (r <= 1e-9 || r >= 1 - 1e-9) continue;
+        const off = Math.hypot(w[0] - r * d[0], w[1] - r * d[1], w[2] - r * d[2]);
+        if (off < 2) cuts.push({ r, p }); // à 0,2 mm près
+      }
+      cuts.sort((u, v) => u.r - v.r);
+      const chain = [e.a, ...cuts.map((c) => c.p), e.b];
+      for (let n = 0; n < e.n; n++) for (let k = 0; k + 1 < chain.length; k++) addEdge(chain[k]!, chain[k + 1]!);
+    }
+    for (const e of edges.values()) open += e.n;
+  }
+  return open;
+}

@@ -9,6 +9,7 @@ import type { Building, BuildingCategory, FootprintPolygon } from '../../data/bu
 import type { ZoneSource } from '../../data/zone';
 import type { LocalBBox } from '../../geo/types';
 import { PALETTE } from '../palette';
+import type { BuildingDetail } from './detail';
 
 /** Catégorie d'un bâtiment dans la scène (et plus tard dans l'export SVG). */
 export type BuildingSceneCategory = 'maison' | 'immeuble' | 'monument';
@@ -78,7 +79,12 @@ export interface BuildBuildingsOptions {
    * Défaut 0 : la scène est en altitudes NGF réelles, comme `Heightmap.heightAt`.
    */
   readonly altitudeOffset?: number;
-  /** Fonction de toit, appelée pour chaque bâtiment. Défaut : `flatRoof`. */
+  /**
+   * Niveau de détail (`detail.ts`) : `'simple'` (défaut, toits plats, le rendu d'origine)
+   * ou `'detaille'` (toits à pans, acrotères ; puis façades et petits volumes).
+   */
+  readonly detail?: BuildingDetail;
+  /** Fonction de toit, appelée pour chaque bâtiment. Défaut : celle du niveau `detail` (`flatRoof` en Simple). */
   readonly roof?: RoofBuilder;
   /** Catégorie de scène d'un bâtiment. Défaut : `SCENE_CATEGORY_OF[building.category]`. */
   readonly categoryOf?: (building: Building) => BuildingSceneCategory;

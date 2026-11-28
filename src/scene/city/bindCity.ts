@@ -16,7 +16,11 @@ import type { SceneExtent } from './stats';
 
 /** Ce que la vue doit savoir faire (voir `createViewer`). */
 export interface CityDisplay {
-  showCity(group: Object3D, extent: SceneExtent | null): void;
+  /**
+   * Affiche la ville. `keepView` : la même zone reconstruite (niveau de détail changé) ;
+   * la caméra, le mode de navigation et le sol de marche restent tels quels.
+   */
+  showCity(group: Object3D, extent: SceneExtent | null, options?: { readonly keepView?: boolean }): void;
   clearCity(): void;
 }
 
@@ -64,7 +68,7 @@ export function bindCityView(options: BindCityOptions): CityBinding {
     }
   };
 
-  const start = (zoneData: ZoneData): void => {
+  const start = (zoneData: ZoneData, keepView = false): void => {
     controller?.abort();
     const own = new AbortController();
     controller = own;
@@ -74,7 +78,9 @@ export function bindCityView(options: BindCityOptions): CityBinding {
     };
     setCity({ status: 'construction', startedAt, durationMs: null, notes: [] });
 
-    pending = build(zoneData, options.cityOptions ?? {}, {
+    // Niveau de détail : le réglage de l'interface (`appState.buildingDetail`).
+    const cityOptions: CityOptions = { ...options.cityOptions, detail: store.get().buildingDetail ?? options.cityOptions?.detail };
+    pending = build(zoneData, cityOptions, {
       signal: own.signal,
       pause: options.pause,
       onStep: (step, index, count) =>
@@ -85,7 +91,8 @@ export function bindCityView(options: BindCityOptions): CityBinding {
           disposeObject(group);
           return;
         }
-        display!.showCity(group, group.userData.extent);
+        if (keepView) display!.showCity(group, group.userData.extent, { keepView: true });
+        else display!.showCity(group, group.userData.extent);
         shown = group;
         const { plan, failures, stats } = group.userData;
         setCity({
@@ -122,6 +129,8 @@ export function bindCityView(options: BindCityOptions): CityBinding {
 
   const unsubscribe = store.subscribe((state, previous) => {
     if (state.zoneData !== previous.zoneData) update(state.zoneData);
+    // Autre niveau de détail : même zone, mêmes données, ville reconstruite sans bouger la vue.
+    else if (state.buildingDetail !== previous.buildingDetail && state.zoneData && display) start(state.zoneData, shown !== null);
   });
   if (store.get().zoneData) update(store.get().zoneData);
 

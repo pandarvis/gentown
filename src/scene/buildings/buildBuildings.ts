@@ -12,7 +12,8 @@ import { localToScene } from '../../geo/sceneAxes';
 import type { LocalBBox } from '../../geo/types';
 import { clipFootprint } from './clip';
 import { buildingGround, type GroundSource } from './ground';
-import { flatRoof } from './roof';
+import { DEFAULT_BUILDING_DETAIL, detailBuilders, type BuildingDetail } from './detail';
+import { emptyRoofStats, type RoofStats } from './detailedRoof';
 import { simplifyFootprint } from './simplify';
 import {
   BUILDING_COLORS,
@@ -91,6 +92,13 @@ export interface BuildBuildingsStats {
   readonly footprintVertices: { readonly before: number; readonly after: number };
   /** Triangles de tous les meshes. */
   readonly triangles: number;
+  /** Niveau de détail de la construction (`options.detail`). */
+  readonly detail: BuildingDetail;
+  /**
+   * Toits du mode Détaillé (par partie d'emprise construite) : formes, raisons, acrotères
+   * repliés en toit plat. `null` en mode Simple ou avec `options.roof`.
+   */
+  readonly roofs: RoofStats | null;
 }
 
 /** `userData` du groupe renvoyé par `buildBuildings`. */
@@ -226,7 +234,9 @@ function dropSmallParts(polygons: readonly FootprintPolygon[], minArea: number):
  * 2. sol et base (`buildingGround`) : base sous le point le plus bas du relief sous
  *    l'emprise, gouttière à `sol + building.height` ;
  * 3. un mur (deux triangles, une facette) par côté de chaque anneau, trous compris ;
- * 4. toit par `options.roof` (toit plat par défaut). Pas de face sous la base (enterrée).
+ * 4. toit par `options.roof`, sinon celui du niveau `options.detail` : plat en Simple
+ *    (défaut), à pans ou à acrotère en Détaillé (`detailedRoof.ts`). Pas de face sous la
+ *    base (enterrée).
  *
  * Un bâtiment qui a un modèle détaillé (`options.models`, les monuments) est construit
  * avec les facettes du modèle à la place des étapes 1, 3 et 4, posé sur le relief sous
@@ -251,7 +261,9 @@ export function buildBuildings(
     groundTolerance: options.groundTolerance ?? DEFAULT_GROUND_TOLERANCE_M,
   };
   const altitudeOffset = options.altitudeOffset ?? 0;
-  const roof = options.roof ?? flatRoof;
+  const detail = options.detail ?? DEFAULT_BUILDING_DETAIL;
+  const roofStats = options.roof || detail === 'simple' ? null : emptyRoofStats();
+  const roof = options.roof ?? detailBuilders(detail, roofStats).roof;
   const categoryOf = options.categoryOf ?? ((building: Building) => SCENE_CATEGORY_OF[building.category]);
   const zone = options.clipToZone === false ? null : (options.zoneBounds ?? null);
 
@@ -406,6 +418,8 @@ export function buildBuildings(
       groundSources,
       footprintVertices: { before: verticesBefore, after: verticesAfter },
       triangles,
+      detail,
+      roofs: roofStats,
     },
   };
   group.userData = userData;

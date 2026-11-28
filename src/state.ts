@@ -1,6 +1,7 @@
 import type { ZoneData, ZoneLoadState } from './data/zone/types';
 import type { Commune } from './geo/communes';
 import type { GeoBBox } from './geo/types';
+import type { BuildingDetail } from './scene/buildings/detail';
 import type { CityBuildState } from './scene/city/buildState';
 import type { ExportFrame } from './scene/exportFrame/exportFrame';
 import { INITIAL_FRAMING, type FramingState } from './scene/exportFrame/settings';
@@ -80,6 +81,12 @@ export interface AppState {
    * `null` tant que rien n'est validé, et dès que la zone ou la commune change.
    */
   exportFrame: ExportFrame | null;
+  /**
+   * Niveau de détail des bâtiments, réglage global (« Simple » / « Détaillé » du panneau de
+   * navigation, retenu dans `localStorage`) : la ville est reconstruite quand il change,
+   * sans recharger les données (`bindCityView`).
+   */
+  buildingDetail: BuildingDetail;
 }
 
 export const INITIAL_STATE: AppState = {
@@ -91,6 +98,7 @@ export const INITIAL_STATE: AppState = {
   navigation: INITIAL_NAVIGATION,
   framing: INITIAL_FRAMING,
   exportFrame: null,
+  buildingDetail: 'simple',
 };
 
 export const appState: Store<AppState> = createStore<AppState>({ ...INITIAL_STATE });

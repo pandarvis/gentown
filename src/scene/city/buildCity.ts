@@ -7,7 +7,7 @@
 import { Group, type Object3D } from 'three';
 import type { Heightmap } from '../../data/terrain';
 import type { ZoneData } from '../../data/zone/types';
-import { buildBuildings, type BuildBuildingsOptions } from '../buildings';
+import { buildBuildings, type BuildBuildingsOptions, type BuildingDetail } from '../buildings';
 import { disposeObject } from '../dispose';
 import { buildGround, waterPlanes, type GroundOptions } from '../ground';
 import { monumentModels, type MonumentOptions } from '../monuments';
@@ -25,6 +25,11 @@ export const CITY_NAME = 'ville';
 export interface CityOptions {
   /** Réglages du terrain (`buildTerrain`). L'emprise par défaut est celle de la zone. */
   readonly terrain?: TerrainMeshOptions;
+  /**
+   * Niveau de détail des bâtiments : `'simple'` (défaut, toits plats) ou `'detaille'`
+   * (toits à pans…), voir `src/scene/buildings/detail.ts`. `buildings.detail` l'emporte.
+   */
+  readonly detail?: BuildingDetail;
   /** Réglages des bâtiments (`buildBuildings`). */
   readonly buildings?: BuildBuildingsOptions;
   /**
@@ -123,6 +128,8 @@ export function cityBuildSteps(
         // Monuments connus remplacés par leur modèle détaillé (`monuments: false` pour les désactiver).
         models: options.monuments === false ? null : monumentModels({ frame: zoneData.frame, ...options.monuments }),
         ...(flat ? { groundTolerance: 0 } : {}),
+        // Niveau de détail (bascule « Simple / Détaillé » de l'interface).
+        ...(options.detail ? { detail: options.detail } : {}),
         ...options.buildings,
       }),
     // Repère de la zone : reconnaître le Pont-Vieux d'Albi par sa position.

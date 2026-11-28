@@ -38,8 +38,10 @@ export interface Viewer {
    * Affiche une ville (groupe de `buildCity`) à la place du sol de démonstration ou de
    * la ville précédente (libérée), règle le soleil et cadre la caméra sur `extent`
    * (vue du ciel). Le sol de marche de la vue piéton est lu dans `group.userData.walk`.
+   * `keepView` : la même zone reconstruite (niveau de détail changé) ; caméra, mode de
+   * navigation et sol de marche restent tels quels.
    */
-  showCity(group: Object3D, extent: SceneExtent | null): void;
+  showCity(group: Object3D, extent: SceneExtent | null, options?: { readonly keepView?: boolean }): void;
   /** Retire la ville affichée et libère sa mémoire. */
   clearCity(): void;
   /** Recadre la caméra sur la ville affichée (vue d'ensemble), sans animation. */
@@ -212,9 +214,12 @@ export function createViewer(container: HTMLElement, options: ViewerOptions = {}
     camera,
     controls,
     navigation,
-    showCity(group, groupExtent) {
+    showCity(group, groupExtent, options) {
       showCity(city, group, groupExtent, { shadows });
       extent = groupExtent;
+      // Même zone reconstruite (niveau de détail) : la caméra, le mode et le sol de marche
+      // (emprises et relief inchangés) restent tels quels.
+      if (options?.keepView && framing) return;
       const walk = (group.userData as Partial<CityUserData>).walk ?? null;
       navigation.setCity(walk, computeFraming(), extent);
       frameCity();

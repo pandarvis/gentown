@@ -4,6 +4,7 @@
  */
 import { cardinalOf, northArrowRotation } from '../scene/navigation/compass';
 import type { NavigationMode, NavigationState } from '../scene/navigation/settings';
+import type { BuildingDetail } from '../scene/buildings/detail';
 
 export const NAVIGATION_TEXTS = {
   panel: 'Navigation dans la ville',
@@ -27,6 +28,12 @@ export const NAVIGATION_TEXTS = {
   turnLeftTitle: 'Tourner la vue d’un quart de tour vers la gauche (flèche ←)',
   turnRight: '↻',
   turnRightTitle: 'Tourner la vue d’un quart de tour vers la droite (flèche →)',
+  detail: 'Bâtiments',
+  detailGroup: 'Niveau de détail des bâtiments',
+  detailSimple: 'Simple',
+  detailSimpleTitle: 'Bâtiments simples : murs et toits plats (le plus léger)',
+  detailDetailed: 'Détaillé',
+  detailDetailedTitle: 'Bâtiments détaillés : toits à pans d’après l’IGN, acrotères',
 } as const;
 
 /** Une ligne de l'aide : ce qu'on veut faire, et comment. */
@@ -127,4 +134,30 @@ export function writeHelpHidden(storage: Pick<Storage, 'setItem' | 'removeItem'>
   } catch {
     // Stockage refusé (navigation privée) : l'aide sera de nouveau affichée la prochaine fois.
   }
+}
+
+/** Clé de stockage local : le niveau de détail des bâtiments est retenu d'une visite à l'autre. */
+export const DETAIL_STORAGE_KEY = 'gentown.detail-batiments';
+
+/** Niveau de détail retenu (`simple` par défaut, ou si le stockage est absent, refusé ou abîmé). */
+export function readBuildingDetail(storage: Pick<Storage, 'getItem'> | null): BuildingDetail {
+  try {
+    return storage?.getItem(DETAIL_STORAGE_KEY) === 'detaille' ? 'detaille' : 'simple';
+  } catch {
+    return 'simple';
+  }
+}
+
+/** Retient le niveau de détail. Ignore un stockage refusé. */
+export function writeBuildingDetail(storage: Pick<Storage, 'setItem'> | null, detail: BuildingDetail): void {
+  try {
+    storage?.setItem(DETAIL_STORAGE_KEY, detail);
+  } catch {
+    // Stockage refusé (navigation privée) : le réglage vaudra pour cette visite seulement.
+  }
+}
+
+/** Boutons « Simple » / « Détaillé » : lequel est enfoncé. */
+export function buildingDetailView(detail: BuildingDetail): { readonly simplePressed: boolean; readonly detailedPressed: boolean } {
+  return { simplePressed: detail === 'simple', detailedPressed: detail === 'detaille' };
 }
