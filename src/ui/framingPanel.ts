@@ -332,6 +332,8 @@ export function mountFramingPanel(parent: HTMLElement, options: FramingPanelOpti
         zone: state.zone,
         extent: viewer.cityExtent(),
         now: new Date(),
+        // Niveau de détail des bâtiments à exporter (en Détaillé : complet dans tout le cadre).
+        detail: state.buildingDetail,
       }),
     });
   });

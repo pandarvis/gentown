@@ -9,6 +9,7 @@ import { OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { bboxCenter } from '../../geo/localFrame';
 import type { ScenePoint } from '../../geo/sceneAxes';
 import type { GeoBBox, LonLat } from '../../geo/types';
+import type { BuildingDetail } from '../buildings/detail';
 import type { SceneExtent } from '../city/stats';
 import type { NavigationMode } from '../navigation/settings';
 import { formatAspect, isFormatId, type FrameFormat, type FormatOrientation } from './formats';
@@ -73,6 +74,14 @@ export interface ExportFrame {
     readonly viewport: Viewport;
     readonly frame: ScreenRect;
   };
+  /**
+   * Niveau de détail des bâtiments choisi à la validation (`simple` ou `detaille`).
+   * Champ facultatif de la version 1 (absent des cadrages validés avant lui) : l'export
+   * prend alors le niveau de la ville affichée. En `detaille`, tous les bâtiments vus dans
+   * le cadre sont exportés au niveau Détaillé complet, quelle que soit leur distance
+   * (`buildExportCity`, `src/scene/city/exportCity.ts`).
+   */
+  readonly detail?: BuildingDetail;
 }
 
 export interface ExportFrameInput {
@@ -84,6 +93,8 @@ export interface ExportFrameInput {
   readonly zone: GeoBBox;
   readonly extent: SceneExtent | null;
   readonly now: Date;
+  /** Niveau de détail des bâtiments choisi (`appState.buildingDetail`) ; absent : champ omis. */
+  readonly detail?: BuildingDetail;
 }
 
 /** Arrondi (le JSON perd le signe de −0 : on le ramène à 0 pour une relecture à l'identique). */
@@ -127,6 +138,7 @@ export function buildExportFrame(input: ExportFrameInput): ExportFrame {
       viewport: { width: input.viewport.width, height: input.viewport.height },
       frame: { left: round(frame.left, 1), top: round(frame.top, 1), width: round(frame.width, 1), height: round(frame.height, 1) },
     },
+    ...(input.detail ? { detail: input.detail } : {}),
   };
 }
 
@@ -248,6 +260,9 @@ export function parseExportFrame(input: string | unknown): ExportFrame {
   const screen = obj(root.screen, 'screen');
   const viewport = obj(screen.viewport, 'screen.viewport');
   const rect = obj(screen.frame, 'screen.frame');
+  // Champ facultatif (ajouté en version 1 sans la changer) : absent des anciens cadrages.
+  if (root.detail !== undefined && root.detail !== 'simple' && root.detail !== 'detaille') fail('detail doit être « simple » ou « detaille »');
+  const detail = root.detail as BuildingDetail | undefined;
 
   return {
     version: EXPORT_FRAME_VERSION,
@@ -272,6 +287,7 @@ export function parseExportFrame(input: string | unknown): ExportFrame {
         height: num(rect.height, 'screen.frame.height'),
       },
     },
+    ...(detail ? { detail } : {}),
   };
 }
 

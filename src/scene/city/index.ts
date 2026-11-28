@@ -17,7 +17,25 @@ export {
   type CityStep,
   type CityUserData,
 } from './buildCity';
-export { bindCityView, type BindCityOptions, type CityBinding, type CityDisplay } from './bindCity';
+export { bindCityView, FOCUS_WATCH_MS, type BindCityOptions, type CityBinding, type CityDisplay } from './bindCity';
+export {
+  createCityBuildings,
+  DETAIL_SLICE_MS,
+  DETAIL_TILES_NAME,
+  type CityBuildingsInput,
+  type CityDetails,
+  type CityDetailsStats,
+  type DetailUpdateHooks,
+} from './detailTiles';
+export {
+  buildExportCity,
+  buildExportCityAsync,
+  buildingsInFrame,
+  cityDetailsOf,
+  EXPORT_CITY_NAME,
+  type ExportCity,
+  type ExportCityStats,
+} from './exportCity';
 export type { CityBuildState } from './buildState';
 export {
   CITY_LAYER_LABELS,

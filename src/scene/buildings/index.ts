@@ -5,12 +5,32 @@
 export {
   buildBuildings,
   BUILDING_INDEX_ATTRIBUTE,
+  createBuildingsBuilder,
   FACET_INDEX_ATTRIBUTE,
+  resolveModels,
   type BuildBuildingsStats,
   type BuildingMesh,
   type BuildingMeshUserData,
+  type BuildingsBuilder,
   type BuildingsGroupUserData,
+  type ResolvedModels,
 } from './buildBuildings';
+export {
+  buildingCenter,
+  buildingsByTile,
+  buildingTile,
+  detailTilesChange,
+  PROXIMITY_SETTINGS,
+  selectDetailTiles,
+  sortByTile,
+  tileCoords,
+  tileDistance,
+  tileKeyAt,
+  type DetailTilesChange,
+  type ProximitySettings,
+  type TileKey,
+} from './proximity';
+export { drawnTriangleCount, drawnTriangleRanges, setHiddenBuildings, type TriangleRange } from './visibility';
 export { clipFootprint, clipPolygonToBox, type ClippedFootprint } from './clip';
 export {
   buildingIdAtFace,

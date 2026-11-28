@@ -18,6 +18,15 @@ const { facets, stats } = await collectFacetsAsync(city, frame, { signal, onProg
 `city` est le groupe « ville » (`buildCity`), ou ses meshes déjà lus (`facetSourcesOf`).
 Tout est pur : ni DOM ni WebGL (tests Vitest dans Node).
 
+**Bâtiments du cadre au niveau complet** : avec le groupe de `buildCity`, la collecte lit
+la **version d'export du cadre** (`buildExportCity`, `src/scene/city/exportCity.ts`) : en
+Détaillé (`frame.detail`, sinon le niveau de la ville), tous les bâtiments vus dans le cadre
+ont façades et petits volumes, même ceux que le détail par proximité affiche en version
+légère ; ils sont construits pour l'occasion puis libérés, la ville affichée n'est pas
+touchée. Résultat identique à celui d'une ville détaillée partout (testé). `options.completeBuildings:
+false` lit la ville telle qu'affichée. `stats.exportCity` dit combien de bâtiments ont été
+construits ou repris, `stats.timings.prepareMs` combien de temps.
+
 ## `ExportFacet`
 
 | Champ | Sens |
@@ -57,7 +66,8 @@ trié** par profondeur.
 ## Étapes
 
 1. **Lecture** (`sources.ts`, `facetSourcesOf`) : meshes visibles qui portent une
-   catégorie ; positions passées dans la scène (matrice du mesh), géométrie dés-indexée si
+   catégorie (un mesh dessiné par morceaux, `geometry.groups` et matériau en tableau : seuls
+   ses morceaux visibles, comme à l'écran) ; positions passées dans la scène (matrice du mesh), géométrie dés-indexée si
    besoin, attributs `facetIndex` et `buildingIndex`, `buildingIds`, `modelNames`. Des
    tableaux simples, copiés : transférables à un Worker si un jour il le faut.
 2. **Triangles vus** (`merge.ts`, `visibleTriangles`) : on écarte les triangles
@@ -135,6 +145,34 @@ Pour refaire les mesures (réseau : IGN et Overpass) :
 GENTOWN_MESURES_ALBI=1 GENTOWN_CACHE_DIR=/tmp/gentown npx vitest run src/scene/export/collectFacets.albi.test.ts
 ```
 
+## Bâtiments du mode Détaillé
+
+Vérifié (`collectFacets.detail.test.ts`, ville synthétique avec rues et commerces, détail par
+proximité autour d'un coin, donc presque tout le cadre complété pour l'export) : chaque fenêtre,
+porte, vitrine (`ouverture`), cheminée, lucarne, balcon, bandeau de devanture, corniche et
+soubassement donne des facettes **planes** (sommets à moins de 1 mm du plan) et **fermées**, de
+la **catégorie du bâtiment**, avec leur sous-partie `part`. La fusion se fait par numéro de
+facette (`facetIndex`) : le fond d'une fenêtre (en retrait de 15 cm) n'est jamais fusionné avec
+le mur, qui garde ses trous.
+
+Cadrage A4 paysage (perspective, 1 600 × 900, 35° de plongée, à 260 m) de la cathédrale
+Sainte-Cécile et du bas de la rue Sainte-Cécile, Node 26, données réelles
+(`src/scene/city/proximity.albi.test.ts`) :
+
+| Zone | Mode | Facettes | Sous-parties | Extraction |
+|---|---|---|---|---|
+| 1 km | Simple | 6 227 | — | 0,10 s |
+| | Détaillé | 22 661 | 10 394 ouvertures, 2 216 balcons, 321 devantures, 249 cheminées, 18 lucarnes | 0,42 s |
+| 3 km | Simple | 6 305 | — | 0,16 s |
+| | Détaillé, point visé au centre | 22 739 | idem | 0,59 s (dont 12 ms de préparation) |
+| | Détaillé, point visé à 1,8 km (cadre hors des tuiles détaillées) | 22 739 (7 237 telles qu'affichées) | idem | 0,92 s, dont 0,50 s pour compléter 451 bâtiments |
+| 6 km | Simple | 6 694 | — | 0,31 s |
+| | Détaillé, point visé au centre | 23 128 | idem | 0,96 s |
+| | Détaillé, point visé à 2,1 km | 23 128 (7 626 telles qu'affichées) | idem | 1,2 s, dont 0,39 s pour compléter 476 bâtiments |
+
+Le Détaillé multiplie les facettes du cadre par 3,6 ; l'extraction reste sous 1,3 s (et
+`collectFacetsAsync` rend la main pendant la construction des bâtiments, en tranches).
+
 ## Limites connues
 
 - **Parties cachées** non traitées : une facette cachée derrière un bâtiment est rendue
@@ -157,3 +195,4 @@ GENTOWN_MESURES_ALBI=1 GENTOWN_CACHE_DIR=/tmp/gentown npx vitest run src/scene/e
 - `view.ts` : `ExportView`, la caméra du cadrage pour le calcul.
 - `export.fixtures.ts` : cadrages et meshes de test (cube, grilles).
 - `collectFacets.albi.test.ts` : mesures sur les données réelles (ignoré par défaut).
+- `collectFacets.detail.test.ts` : facettes des bâtiments du mode Détaillé (sous-parties, plans, creux).

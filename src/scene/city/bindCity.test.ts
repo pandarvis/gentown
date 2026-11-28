@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ZoneData } from '../../data/zone/types';
 import { ZONE } from '../../data/zone/zone.fixtures';
 import { createStore, INITIAL_STATE, selectZone, type AppState } from '../../state';
-import { bindCityView, FACADE_REFOCUS, type CityDisplay } from './bindCity';
+import { bindCityView, FOCUS_WATCH_MS, type CityDisplay } from './bindCity';
 import { buildCityAsync, type BuildCityHooks, type CityGroup, type CityOptions } from './buildCity';
 import { albiZoneData } from './city.fixtures';
 
@@ -185,93 +185,97 @@ describe('bindCityView : niveau de détail', () => {
   });
 });
 
-describe('bindCityView : façades autour du point visé (mode Détaillé)', () => {
-  /** Ville factice dont les façades ont été limitées (des bâtiments trop loin du point de vue). */
-  function limitedCity(beyondDistance: number): CityGroup {
+describe('bindCityView : détail par proximité (mode Détaillé)', () => {
+  /** Ville factice dont les bâtiments ont un détail par proximité (`update` espionné). */
+  function proximityCity(proximity: boolean) {
     const group = new Group() as CityGroup;
-    const buildings = new Group();
-    buildings.name = 'buildings';
-    buildings.userData = { stats: { facades: { beyondDistance } } };
-    group.add(buildings);
-    group.userData = { extent: null, plan: { notes: [] }, failures: [], stats: { triangles: 1 } } as unknown as CityGroup['userData'];
-    return group;
+    const update = vi.fn((_focus: { x: number; y: number } | null, _hooks?: unknown) => Promise.resolve());
+    const dispose = vi.fn();
+    const details = { proximity: proximity ? { tileSizeM: 250, radiusM: 500, hysteresisM: 150 } : null, update, dispose };
+    group.userData = { extent: null, plan: { notes: [] }, failures: [], stats: { triangles: 1 }, details } as unknown as CityGroup['userData'];
+    return { group, update, dispose };
   }
 
-  function setupFocus(beyondDistance: number) {
+  function setupFocus(proximity = true) {
     const store = createStore<AppState>({ ...INITIAL_STATE, zone: ZONE, buildingDetail: 'detaille' });
     let focus = { x: 0, y: 0, z: 0 };
     const { display } = fakeDisplay();
     const withFocus = { ...display, viewFocus: () => focus } satisfies CityDisplay;
     const options: CityOptions[] = [];
+    const cities: ReturnType<typeof proximityCity>[] = [];
     let tick: () => void = () => {};
+    let period = 0;
     const binding = bindCityView({
       store,
       display: withFocus,
       pause: () => Promise.resolve(),
       build: (_z, cityOptions) => {
         options.push(cityOptions);
-        return Promise.resolve(limitedCity(beyondDistance));
+        const city = proximityCity(proximity);
+        cities.push(city);
+        return Promise.resolve(city.group);
       },
-      every: (_ms, fn) => {
+      every: (ms, fn) => {
+        period = ms;
         tick = fn;
         return () => {};
       },
     });
-    return { store, display: withFocus, options, binding, tick: () => tick(), moveTo: (x: number, z: number) => (focus = { x, y: 0, z }) };
+    return {
+      store,
+      display: withFocus,
+      options,
+      cities,
+      binding,
+      period: () => period,
+      tick: () => tick(),
+      moveTo: (x: number, z: number) => (focus = { x, y: 0, z }),
+    };
   }
 
-  it('nouvelle zone : façades autour du centre ; vue posée loin : reconstruite autour du point visé, vue gardée', async () => {
-    const { store, display, options, binding, tick, moveTo } = setupFocus(10);
+  it('nouvelle zone : détails autour du centre ; la vue bouge : tuiles mises à jour, ville jamais reconstruite', async () => {
+    const { store, options, cities, binding, tick, moveTo, period } = setupFocus();
+    expect(period()).toBe(FOCUS_WATCH_MS);
     store.set({ zoneData: albiZoneData() });
     await binding.settled();
     expect(options[0]!.facadeFocus).toBeUndefined(); // défaut de buildCity : le centre de la zone
 
-    // La vue bouge (pas de reconstruction pendant le mouvement), puis se pose à 600 m à l'est.
     moveTo(300, 0);
     tick();
-    moveTo(600, 0);
-    tick();
-    expect(options).toHaveLength(1);
-    tick();
+    moveTo(600, -200);
     tick();
     await binding.settled();
-    expect(options).toHaveLength(2);
+    expect(options).toHaveLength(1); // aucune reconstruction
     // Scène : x est, z sud → repère local : x est, y nord.
-    expect(options[1]!.facadeFocus).toEqual({ x: 600, y: 0 });
-    expect(display.showCity).toHaveBeenLastCalledWith(expect.anything(), null, { keepView: true });
-
-    // Petit déplacement (sous le seuil de recentrage) : rien.
-    moveTo(600 + FACADE_REFOCUS.refocusDistanceM - 10, 0);
-    for (let i = 0; i < 4; i++) tick();
-    await binding.settled();
-    expect(options).toHaveLength(2);
+    expect(cities[0]!.update.mock.calls.map((c) => c[0])).toEqual([
+      { x: 300, y: 0 },
+      { x: 600, y: 200 },
+    ]);
+    // Les tranches rendent la main avec la pause de la vue.
+    expect(cities[0]!.update.mock.calls[0]![1]).toMatchObject({ pause: expect.any(Function) });
   });
 
-  it('pas de recentrage si toute la zone a ses façades, ni en mode Simple', async () => {
-    const full = setupFocus(0);
-    full.store.set({ zoneData: albiZoneData() });
-    await full.binding.settled();
-    full.moveTo(900, 0);
-    for (let i = 0; i < 4; i++) full.tick();
-    await full.binding.settled();
-    expect(full.options).toHaveLength(1);
-
-    const simple = setupFocus(10);
+  it('rien à suivre sans détail par proximité (mode Simple, petite ville entière)', async () => {
+    const simple = setupFocus(false);
     simple.store.set({ buildingDetail: 'simple', zoneData: albiZoneData() });
     await simple.binding.settled();
     simple.moveTo(900, 0);
-    for (let i = 0; i < 4; i++) simple.tick();
-    await simple.binding.settled();
+    simple.tick();
+    expect(simple.cities[0]!.update).not.toHaveBeenCalled();
     expect(simple.options).toHaveLength(1);
   });
 
-  it('passer en Détaillé centre les façades sur le point visé', async () => {
-    const { store, options, binding, moveTo } = setupFocus(10);
+  it('passer en Détaillé centre les détails sur le point visé ; la ville remplacée arrête ses tuiles', async () => {
+    const { store, options, cities, binding, moveTo } = setupFocus();
     store.set({ buildingDetail: 'simple', zoneData: albiZoneData() });
     await binding.settled();
     moveTo(-200, 400);
     store.set({ buildingDetail: 'detaille' });
     await binding.settled();
     expect(options[1]!.facadeFocus).toEqual({ x: -200, y: -400 });
+    expect(cities[0]!.dispose).toHaveBeenCalled();
+    expect(cities[1]!.dispose).not.toHaveBeenCalled();
+    store.set({ zoneData: null });
+    expect(cities[1]!.dispose).toHaveBeenCalled();
   });
 });

@@ -10,11 +10,9 @@ import type { Object3D } from 'three';
 import type { ZoneData } from '../../data/zone/types';
 import { sceneToLocal, type ScenePoint } from '../../geo/sceneAxes';
 import type { LocalPoint } from '../../geo/types';
-import type { BuildingsGroupUserData } from '../buildings';
-import { FACADE_SETTINGS } from '../buildings/facadePlan';
 import type { AppState, Store } from '../../state';
 import { disposeObject } from '../dispose';
-import { buildCityAsync, type BuildCityHooks, type CityGroup, type CityOptions } from './buildCity';
+import { buildCityAsync, nextFrame, type BuildCityHooks, type CityGroup, type CityOptions } from './buildCity';
 import type { CityBuildState } from './buildState';
 import type { SceneExtent } from './stats';
 
@@ -27,9 +25,9 @@ export interface CityDisplay {
   showCity(group: Object3D, extent: SceneExtent | null, options?: { readonly keepView?: boolean }): void;
   clearCity(): void;
   /**
-   * Point visé par la vue (scène) : la cible en vue du ciel, l'œil en vue piéton. Les
-   * façades du mode Détaillé sont construites autour (`FACADE_SETTINGS.maxDistanceM`).
-   * Facultatif : sans lui, autour du centre de la zone.
+   * Point visé par la vue (scène) : la cible en vue du ciel, l'œil en vue piéton. Le
+   * détail par proximité du mode Détaillé suit ce point (`detailTiles.ts`). Facultatif :
+   * sans lui, les détails restent autour du centre de la zone.
    */
   viewFocus?(): ScenePoint | null;
 }
@@ -42,35 +40,27 @@ export interface BindCityOptions {
   readonly cityOptions?: CityOptions;
   /** Construction (par défaut `buildCityAsync`), remplaçable pour les tests. */
   readonly build?: (zoneData: ZoneData, options: CityOptions, hooks: BuildCityHooks) => Promise<CityGroup>;
-  /** Pause entre deux couches (par défaut : une image du navigateur). */
+  /**
+   * Pause entre deux couches, et entre deux tranches de la construction des tuiles
+   * détaillées (par défaut : une image du navigateur).
+   */
   readonly pause?: () => Promise<void>;
   /** Horloge (ms), remplaçable pour les tests. */
   readonly now?: () => number;
   /**
-   * Appel périodique (suivi du point visé, pour recentrer les façades) : par défaut
+   * Appel périodique (suivi du point visé, pour le détail par proximité) : par défaut
    * `setInterval` ; renvoie de quoi l'arrêter. Remplaçable pour les tests.
    */
   readonly every?: (ms: number, tick: () => void) => () => void;
 }
 
-/** Période (ms) du suivi du point visé. */
-export const FOCUS_WATCH_MS = 1000;
-
 /**
- * Recentrage des façades : quand la vue est restée immobile (à moins de `stillM` m)
- * pendant `stillTicks` relevés et que le point visé est à plus de `refocusDistanceM` du
- * centre des façades construites, la ville est reconstruite autour de lui (même zone, vue
- * inchangée). Seulement en mode Détaillé, et quand des bâtiments sont restés sans façades
- * (grande zone).
+ * Période (ms) du suivi du point visé : à chaque relevé, les tuiles détaillées de la ville
+ * affichée sont mises à jour autour de lui (`CityDetails.update`), en tranches, sans
+ * reconstruire la ville. Rien ne change tant que le point visé reste dans les tuiles
+ * détaillées (rayon et hystérésis : `PROXIMITY_SETTINGS`).
  */
-export const FACADE_REFOCUS = { refocusDistanceM: FACADE_SETTINGS.maxDistanceM / 3, stillTicks: 2, stillM: 5 } as const;
-
-/** Vrai si des bâtiments de la ville n'ont pas eu de façades, trop loin du point de vue. */
-function facadesLimited(city: CityGroup): boolean {
-  const buildings = city.children.find((c) => c.name === 'buildings');
-  const stats = (buildings?.userData as Partial<BuildingsGroupUserData> | undefined)?.stats;
-  return (stats?.facades?.beyondDistance ?? 0) > 0;
-}
+export const FOCUS_WATCH_MS = 500;
 
 export interface CityBinding {
   /** Ville affichée, ou `null`. */
@@ -92,12 +82,8 @@ export function bindCityView(options: BindCityOptions): CityBinding {
   let controller: AbortController | null = null;
   let shown: CityGroup | null = null;
   let pending: Promise<void> = Promise.resolve();
-  /** Centre des façades de la ville affichée (repère local) ; `null` si elles ne sont pas limitées. */
-  let shownFocus: LocalPoint | null = null;
   let building = false;
-  /** Point visé au dernier relevé, et nombre de relevés où il n'a pas bougé. */
-  let lastFocus: LocalPoint | null = null;
-  let still = 0;
+  const detailPause = options.pause ?? nextFrame;
 
   const currentFocus = (): LocalPoint | null => {
     const focus = display?.viewFocus?.() ?? null;
@@ -108,8 +94,8 @@ export function bindCityView(options: BindCityOptions): CityBinding {
     controller?.abort();
     controller = null;
     building = false;
-    shownFocus = null;
     if (shown) {
+      shown.userData.details?.dispose();
       display?.clearCity();
       shown = null;
     }
@@ -127,7 +113,7 @@ export function bindCityView(options: BindCityOptions): CityBinding {
 
     // Niveau de détail : le réglage de l'interface (`appState.buildingDetail`).
     const detail = store.get().buildingDetail ?? options.cityOptions?.detail;
-    // Façades autour du point visé si la vue est gardée ; sinon (nouvelle zone, vue recadrée
+    // Détails autour du point visé si la vue est gardée ; sinon (nouvelle zone, vue recadrée
     // sur l'ensemble) autour du centre de la zone, le défaut de `buildCity`.
     const focus = keepView && detail === 'detaille' ? currentFocus() : null;
     const cityOptions: CityOptions = {
@@ -148,7 +134,8 @@ export function bindCityView(options: BindCityOptions): CityBinding {
           return;
         }
         building = false;
-        shownFocus = detail === 'detaille' && facadesLimited(group) ? (focus ?? { x: 0, y: 0 }) : null;
+        // La ville remplacée n'a plus de tuiles à construire.
+        shown?.userData.details?.dispose();
         if (keepView) display!.showCity(group, group.userData.extent, { keepView: true });
         else display!.showCity(group, group.userData.extent);
         shown = group;
@@ -193,16 +180,15 @@ export function bindCityView(options: BindCityOptions): CityBinding {
   });
   if (store.get().zoneData) update(store.get().zoneData);
 
-  // Suivi du point visé : façades recentrées quand la vue s'est posée loin de leur centre.
+  // Suivi du point visé : tuiles détaillées construites et retirées autour de lui, en
+  // tranches d'une image (`CityDetails.update` ; une seule mise à jour à la fois, qui
+  // reprend le dernier point visé).
   const tick = (): void => {
+    const details = shown?.userData.details;
+    if (!details?.proximity || building) return;
     const focus = currentFocus();
     if (!focus) return;
-    still = lastFocus && Math.hypot(focus.x - lastFocus.x, focus.y - lastFocus.y) <= FACADE_REFOCUS.stillM ? still + 1 : 0;
-    lastFocus = focus;
-    const zoneData = store.get().zoneData;
-    if (!shownFocus || building || !zoneData || still < FACADE_REFOCUS.stillTicks) return;
-    if (Math.hypot(focus.x - shownFocus.x, focus.y - shownFocus.y) <= FACADE_REFOCUS.refocusDistanceM) return;
-    start(zoneData, true);
+    details.update(focus, { pause: detailPause }).catch((error: unknown) => console.error('Détail par proximité : mise à jour impossible.', error));
   };
   const every =
     options.every ??
