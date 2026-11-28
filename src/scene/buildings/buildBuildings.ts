@@ -14,7 +14,8 @@ import { clipFootprint } from './clip';
 import { buildingGround, type GroundSource } from './ground';
 import { DEFAULT_BUILDING_DETAIL, detailBuilders, type BuildingDetail } from './detail';
 import { emptyRoofStats, type RoofStats } from './detailedRoof';
-import { emptyFacadeStats, type FacadeStats } from './facadePlan';
+import { emptyExtrasStats, type ExtrasStats } from './extras';
+import { emptyFacadeStats, type FacadeContext, type FacadeStats } from './facadePlan';
 import { simplifyFootprint } from './simplify';
 import {
   BUILDING_COLORS,
@@ -113,6 +114,11 @@ export interface BuildBuildingsStats {
    * fenêtres, portes, bandes retirées. `null` en mode Simple.
    */
   readonly facades: FacadeStats | null;
+  /**
+   * Petits volumes du mode Détaillé : cheminées, lucarnes, balcons, devantures et vitrines.
+   * `null` en mode Simple ou sans petits volumes (`options.extras`).
+   */
+  readonly extras: ExtrasStats | null;
 }
 
 /** `userData` du groupe renvoyé par `buildBuildings`. */
@@ -288,14 +294,21 @@ export function buildBuildings(
   const categoryOf = options.categoryOf ?? ((building: Building) => SCENE_CATEGORY_OF[building.category]);
   const zone = options.clipToZone === false ? null : (options.zoneBounds ?? null);
   const facadeStats: FacadeStats | null = detail === 'simple' ? null : emptyFacadeStats();
+  const withExtras = detail !== 'simple' && (options.extras ?? options.facades !== false);
+  const extrasStats: ExtrasStats | null = withExtras ? emptyExtrasStats() : null;
+  // Façades et petits volumes : voisins (murs mitoyens), rues (portes, côté rue), zone (murs coupés), point de vue.
+  const context: FacadeContext = { buildings, streets: options.streets ?? null, zone, focus: options.facadeFocus ?? null };
   const builders = detailBuilders(detail, {
     roofStats,
-    // Façades : voisins (murs mitoyens), rues (portes), zone (murs coupés).
-    facades: { buildings, streets: options.streets ?? null, zone, focus: options.facadeFocus ?? null },
+    facades: context,
     facadeStats,
+    extras: withExtras ? context : null,
+    extrasStats,
+    roofExtras: !options.roof,
   });
   const roof = options.roof ?? builders.roof;
   const facade = options.facades === false ? null : builders.facade;
+  const extras = builders.extras;
 
   // Modèles détaillés : seuls ceux qui tiennent entièrement dans la zone sont construits
   // (un modèle ne se découpe pas) ; les autres bâtiments gardent l'extrusion découpée.
@@ -396,7 +409,10 @@ export function buildBuildings(
 
     buffer.startBuilding(building.id);
     // Mode Détaillé : chaque mur est construit par la façade (bandes, ouvertures) à la place du mur extrudé.
-    const facadePlan = facade ? facade.plan({ building, category, polygons, ground, base, eave }) : null;
+    let facadePlan = facade ? facade.plan({ building, category, polygons, ground, base, eave }) : null;
+    // Petits volumes : ils peuvent modifier le plan des façades (vitrines, portes-fenêtres) avant les murs.
+    const extra = extras ? extras.build({ building, category, polygons, ground, base, eave, facade: facadePlan }) : null;
+    if (extra) facadePlan = extra.facade;
     polygons.forEach(({ outer, holes }, p) => {
       [outer, ...holes].forEach((ring, r) => {
         verticesAfter += ring.length;
@@ -419,6 +435,7 @@ export function buildBuildings(
       });
     });
     for (const facet of roof({ building, polygons, eaveAltitude: eave, baseAltitude: base })) buffer.facet(facet.triangles, facet.part);
+    if (extra) for (const facet of extra.facets) buffer.facet(facet.triangles, facet.part);
     buffer.endBuilding();
 
     for (const { outer, holes } of building.footprint) {
@@ -457,6 +474,7 @@ export function buildBuildings(
       detail,
       roofs: roofStats,
       facades: facadeStats,
+      extras: extrasStats,
     },
   };
   group.userData = userData;

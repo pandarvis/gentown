@@ -154,5 +154,17 @@ mêmes triangles.
 Mémoire JavaScript à 3 km en Détaillé : 263 Mo. La reconstruction qui recentre les façades
 fige la vue le temps de la couche des bâtiments (environ 2 s à 3 km).
 
+### Petits volumes (28/11/2026, même machine, Chrome, fenêtre 1 400 × 850, centre 2.1426, 43.9285)
+
+Cheminées, lucarnes, balcons, devantures (`src/scene/buildings/README.md`), comparé aux façades seules :
+
+| Zone | Mode | Triangles (ville) | Dessinés | Construction | Images / s |
+| ---- | ---- | ----------------- | -------- | ------------ | ---------- |
+| 1 km × 1 km | Simple | 81 018 (inchangé) | 126 717 | 0,23 s | 60 |
+| | Détaillé | 1 299 620 (1 093 222) | 2 563 921 (2 151 125) | 1,7 s (1,2 s) | 60 : vue d'ensemble, rotation, vue piéton, vue du ciel rapprochée |
+| 3 km × 3 km | Détaillé (à 750 m du point visé) | 2 649 594 (2 344 430) | 5 092 139 (4 481 811) | 2,9 s (2,7 s) | 60, rotation comprise |
+
+Mémoire JavaScript à 3 km en Détaillé : 303 Mo (263 Mo avant).
+
 60 images / s est la limite de l'écran (synchronisation verticale). Mémoire graphique
 stable d'une zone à l'autre (11 géométries pour une ville, aucune accumulation).

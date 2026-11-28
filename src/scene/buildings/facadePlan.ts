@@ -86,9 +86,13 @@ export type FacadeSettings = typeof FACADE_SETTINGS;
  */
 export type WallKind = 'facade' | 'courte' | 'mitoyen' | 'coupe';
 
-/** Une ouverture dans un mur : `t` le long du mur depuis `a` (m), `z` en altitude (m). */
+/**
+ * Une ouverture dans un mur : `t` le long du mur depuis `a` (m), `z` en altitude (m).
+ * `vitrine` : vitrine d'une devanture (petits volumes, `extras.ts`), à la place des fenêtres
+ * du rez-de-chaussée.
+ */
 export interface Opening {
-  readonly kind: 'fenetre' | 'porte';
+  readonly kind: 'fenetre' | 'porte' | 'vitrine';
   readonly t0: number;
   readonly t1: number;
   readonly z0: number;
@@ -240,6 +244,82 @@ export class SegmentGrid {
     }
     return best;
   }
+
+  /** Vrai si le segment `a → b` touche ou croise un segment de la grille qu'accepte `accept` (propriétaire). */
+  crosses(a: LocalPoint, b: LocalPoint, accept: (owner: string) => boolean = () => true): boolean {
+    const c = this.cell;
+    const seen = new Set<number>();
+    for (let ix = Math.floor(Math.min(a.x, b.x) / c); ix <= Math.floor(Math.max(a.x, b.x) / c); ix++) {
+      for (let iy = Math.floor(Math.min(a.y, b.y) / c); iy <= Math.floor(Math.max(a.y, b.y) / c); iy++) {
+        const list = this.cells.get(this.key(ix, iy));
+        if (!list) continue;
+        for (const index of list) {
+          if (seen.has(index)) continue;
+          seen.add(index);
+          const p = { x: this.coords[index * 4]!, y: this.coords[index * 4 + 1]! };
+          const q = { x: this.coords[index * 4 + 2]!, y: this.coords[index * 4 + 3]! };
+          if (segmentsTouch(a, b, p, q) && accept(this.owners[index]!)) return true;
+        }
+      }
+    }
+    return false;
+  }
+}
+
+/** Vrai si les segments `a–b` et `p–q` ont un point commun. */
+export function segmentsTouch(a: LocalPoint, b: LocalPoint, p: LocalPoint, q: LocalPoint): boolean {
+  const cross = (o: LocalPoint, u: LocalPoint, v: LocalPoint): number => (u.x - o.x) * (v.y - o.y) - (u.y - o.y) * (v.x - o.x);
+  const d1 = cross(p, q, a);
+  const d2 = cross(p, q, b);
+  const d3 = cross(a, b, p);
+  const d4 = cross(a, b, q);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+  const eps = 1e-12;
+  const within = (o: LocalPoint, u: LocalPoint, v: LocalPoint): boolean =>
+    Math.min(o.x, u.x) - eps <= v.x && v.x <= Math.max(o.x, u.x) + eps && Math.min(o.y, u.y) - eps <= v.y && v.y <= Math.max(o.y, u.y) + eps;
+  return (
+    (Math.abs(d1) < eps && within(p, q, a)) ||
+    (Math.abs(d2) < eps && within(p, q, b)) ||
+    (Math.abs(d3) < eps && within(a, b, p)) ||
+    (Math.abs(d4) < eps && within(a, b, q))
+  );
+}
+
+/** Index des emprises (murs mitoyens) et des rues d'une ville, partagé par les façades et les petits volumes. */
+export interface FacadeIndex {
+  /** Côtés des emprises d'origine de tous les bâtiments, propriétaire `identifiant#partie`. */
+  readonly neighbors: SegmentGrid;
+  /** Tronçons des axes des rues. */
+  readonly streets: SegmentGrid;
+  /** Vrai si la ville a des rues (sinon les choix « côté rue » se rabattent sur tous les murs). */
+  readonly hasStreets: boolean;
+}
+
+const FACADE_INDEXES = new WeakMap<FacadeContext, FacadeIndex>();
+
+/** Index d'un contexte, construit une fois par objet `context` (façades et petits volumes le partagent). */
+export function facadeIndex(context: FacadeContext): FacadeIndex {
+  const known = FACADE_INDEXES.get(context);
+  if (known) return known;
+  const neighbors = new SegmentGrid(10);
+  for (const building of context.buildings) {
+    building.footprint.forEach((part, k) => {
+      for (const ring of [part.outer, ...part.holes]) {
+        for (let i = 0; i < ring.length; i++) neighbors.add(ring[i]!, ring[(i + 1) % ring.length]!, `${building.id}#${k}`);
+      }
+    });
+  }
+  const streets = new SegmentGrid(20);
+  let hasStreets = false;
+  for (const line of context.streets ?? []) {
+    for (let i = 0; i + 1 < line.length; i++) {
+      streets.add(line[i]!, line[i + 1]!, '');
+      hasStreets = true;
+    }
+  }
+  const index: FacadeIndex = { neighbors, streets, hasStreets };
+  FACADE_INDEXES.set(context, index);
+  return index;
 }
 
 /** Repère d'un mur `a → b` : direction `u`, normale extérieure `n` (à droite), longueur. */
@@ -326,18 +406,7 @@ export function createFacadePlanner(
   settings: FacadeSettings = FACADE_SETTINGS,
   stats: FacadeStats | null = null,
 ): (input: FacadePlanInput) => BuildingFacadePlan | null {
-  const neighbors = new SegmentGrid(10);
-  for (const building of context.buildings) {
-    building.footprint.forEach((part, k) => {
-      for (const ring of [part.outer, ...part.holes]) {
-        for (let i = 0; i < ring.length; i++) neighbors.add(ring[i]!, ring[(i + 1) % ring.length]!, `${building.id}#${k}`);
-      }
-    });
-  }
-  const streets = new SegmentGrid(20);
-  for (const line of context.streets ?? []) {
-    for (let i = 0; i + 1 < line.length; i++) streets.add(line[i]!, line[i + 1]!, '');
-  }
+  const { neighbors, streets } = facadeIndex(context);
   const zone = context.zone ?? null;
   const focus = context.focus ?? null;
 
@@ -421,7 +490,7 @@ export function createFacadePlanner(
           stats.walls[wall.kind]++;
           for (const o of wall.openings) {
             if (o.kind === 'porte') stats.doors++;
-            else stats.windows++;
+            else if (o.kind === 'fenetre') stats.windows++;
           }
         }
       }

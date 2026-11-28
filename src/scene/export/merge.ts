@@ -60,7 +60,7 @@ export interface SceneFacet {
   readonly holes: ScenePoint[][];
   /** Nombre de triangles fusionnés. */
   readonly triangles: number;
-  /** Sous-partie de la facette du bâtiment (`userData.facetParts`) : `ouverture`, sinon absente. */
+  /** Sous-partie de la facette du bâtiment (`userData.facetParts`) : `ouverture`, `cheminee`, `lucarne`, `balcon`, `devanture`, sinon absente. */
   readonly part?: FacetPart;
 }
 

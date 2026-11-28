@@ -35,7 +35,8 @@ export interface ExportFacet {
   /** Monuments à modèle détaillé, Pont-Vieux : nom (« Cathédrale Sainte-Cécile d'Albi »). */
   readonly monumentName?: string;
   /**
-   * Bâtiments du mode Détaillé : `ouverture` pour le fond et les tableaux d'une fenêtre ou
+   * Bâtiments du mode Détaillé (`FacetPart`) : `cheminee`, `lucarne`, `balcon`, `devanture`
+   * pour les petits volumes ; `ouverture` pour le fond et les tableaux d'une fenêtre ou
    * d'une porte (attribut à part : la catégorie reste celle du bâtiment). Absent sinon.
    */
   readonly part?: FacetPart;

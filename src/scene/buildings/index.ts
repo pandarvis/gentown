@@ -32,9 +32,23 @@ export {
 } from './detail';
 export { createFacadeBuilder, facadeWall, type FacadeBuilder, type FacadeInput } from './facade';
 export {
+  createExtrasBuilder,
+  emptyExtrasStats,
+  EXTRAS_SETTINGS,
+  type ExtrasBuilder,
+  type ExtrasInput,
+  type ExtrasOptions,
+  type ExtrasResult,
+  type ExtrasSettings,
+  type ExtrasStats,
+} from './extras';
+export { balconyFacets, dormerFacets, prismFacets, type BalconyShape, type DormerShape, type PlaneFrame } from './extrasGeometry';
+export {
   bandCorner,
   createFacadePlanner,
   emptyFacadeStats,
+  facadeIndex,
+  type FacadeIndex,
   FACADE_SETTINGS,
   facadeFloors,
   type BuildingFacadePlan,
@@ -63,6 +77,7 @@ export {
 export {
   defaultPitchDeg,
   planRoof,
+  planRoofCached,
   ROOF_KINDS,
   ROOF_REASONS,
   ROOF_SETTINGS,

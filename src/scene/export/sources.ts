@@ -34,7 +34,8 @@ export interface FacetSourceMesh {
   readonly modelNames?: Readonly<Record<string, string>>;
   /**
    * Bâtiments : sous-partie de chaque facette (indice = `facetIndex`, code de
-   * `FACET_PARTS` : 1 = `ouverture`), si le mesh en a (mode Détaillé).
+   * `FACET_PARTS` : 1 `ouverture`, 2 `cheminee`, 3 `lucarne`, 4 `balcon`, 5 `devanture`), si le
+   * mesh en a (mode Détaillé).
    */
   readonly facetParts?: Uint8Array;
   /** Nom de monument porté par tout le mesh (le Pont-Vieux d'Albi). */
