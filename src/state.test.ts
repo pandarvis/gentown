@@ -70,6 +70,7 @@ describe('selectCommune / selectZone', () => {
       navigation: { mode: 'ciel', transition: false, canWalk: false, fast: false },
       framing: { active: false, format: { id: 'a4-paysage', customWidthCm: 40, customHeightCm: 30 }, projection: 'perspective' },
       exportFrame: null,
+      buildingDetail: 'simple',
     });
   });
 

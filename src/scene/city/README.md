@@ -31,6 +31,11 @@ Fonctions pures : ni DOM ni WebGL, elles tournent dans Node (tests).
 - quand `zoneData` repasse à `null` (autre zone, autre commune), retire la ville et libère
   sa mémoire (`dispose` des géométries et matériaux, `src/scene/dispose.ts`) ;
 - une construction dépassée (zone changée entre-temps) est annulée et libérée ;
+- construit au niveau de détail de `appState.buildingDetail` (bascule « Bâtiments :
+  Simple / Détaillé » du panneau de navigation, retenue dans `localStorage`) ; quand il
+  change, la même zone est reconstruite avec les mêmes données (rien n'est rechargé) et
+  affichée avec `showCity(group, extent, { keepView: true })` : caméra, mode de navigation
+  et sol de marche restent tels quels ;
 - l'avancement est dans `appState.city` (`CityBuildState`).
 
 ## Terrain et eau
@@ -57,6 +62,9 @@ autres : elle est notée dans `userData.failures` (et dans le panneau). Les note
 
 ## Réglages (`CityOptions`)
 
+`detail` : niveau de détail des bâtiments, `'simple'` (défaut, toits plats, le rendu
+d'origine) ou `'detaille'` (toits à pans, acrotères ; voir `src/scene/buildings/README.md`),
+passé à `buildBuildings` (`buildings.detail` l'emporte) ;
 `terrain`, `buildings`, `ground` : réglages de chaque module (l'emprise du terrain est par
 défaut celle de la zone ; `ground.geoFrame` vaut par défaut `zoneData.frame`, pour
 reconnaître le Pont-Vieux d'Albi par sa position) ; `monuments` : registre des monuments
@@ -110,6 +118,20 @@ couleurs à la place de celles de `PALETTE`.
 Grandes zones (jusqu'à 6 km de côté, voir `src/data/zone/README.md`) : la fluidité ne tombe
 pas, le maillage n'est donc pas simplifié selon la taille de la zone. La construction
 reste découpée en trois couches, avec une main rendue au navigateur entre elles.
+
+### Simple / Détaillé (28/11/2026, même machine, Chrome, fenêtre 1 400 × 850)
+
+| Zone | Mode | Triangles (ville) | dont bâtiments | Dessinés (vue d'ensemble) | Construction | Images / s |
+| ---- | ---- | ----------------- | -------------- | ------------------------- | ------------ | ---------- |
+| Centre historique 1 km (2.1364, 43.924 → 2.1488, 43.933) | Simple | 80 586 | 33 497 | 126 163 | 193 à 240 ms | 60 |
+| | Détaillé | 109 900 | 62 811 | 184 791 | 346 ms | 60 |
+| Centre d'Albi 3 km × 3 km (16 271 bâtiments) | Simple | 469 097 | 231 060 | 731 145 | 718 ms | 60, rotation comprise |
+| | Détaillé | 655 350 | 417 313 | 1 103 651 | 1 434 ms | 60, rotation comprise |
+
+Le mode Détaillé double à peu près les triangles des bâtiments (+ 40 % pour la ville) et
+la durée de construction ; la fluidité ne bouge pas. Passer de l'un à l'autre ne
+recharge rien et ne déplace pas la caméra ; revenir en Simple redonne exactement les
+mêmes triangles.
 
 60 images / s est la limite de l'écran (synchronisation verticale). Mémoire graphique
 stable d'une zone à l'autre (11 géométries pour une ville, aucune accumulation).

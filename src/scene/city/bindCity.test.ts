@@ -4,7 +4,7 @@ import type { ZoneData } from '../../data/zone/types';
 import { ZONE } from '../../data/zone/zone.fixtures';
 import { createStore, INITIAL_STATE, selectZone, type AppState } from '../../state';
 import { bindCityView, type CityDisplay } from './bindCity';
-import type { BuildCityHooks, CityGroup, CityOptions } from './buildCity';
+import { buildCityAsync, type BuildCityHooks, type CityGroup, type CityOptions } from './buildCity';
 import { albiZoneData } from './city.fixtures';
 
 function fakeDisplay() {
@@ -143,5 +143,44 @@ describe('bindCityView', () => {
     await binding.settled();
     expect(build).not.toHaveBeenCalled();
     expect(store.get().city).toBeNull();
+  });
+});
+
+describe('bindCityView : niveau de détail', () => {
+  it('construit au niveau de l’état ; en changer reconstruit la même zone sans bouger la vue', async () => {
+    const options: CityOptions[] = [];
+    const { store, display, shown, binding } = setup({
+      build: (zoneData, cityOptions, hooks) => {
+        options.push(cityOptions);
+        return buildCityAsync(zoneData, cityOptions, hooks);
+      },
+    });
+    const data = albiZoneData();
+    store.set({ zoneData: data });
+    await binding.settled();
+    expect(options.map((o) => o.detail)).toEqual(['simple']);
+    expect(display.showCity).toHaveBeenLastCalledWith(shown[0], (shown[0] as CityGroup).userData.extent);
+
+    store.set({ buildingDetail: 'detaille' });
+    expect(store.get().city).toMatchObject({ status: 'construction' });
+    await binding.settled();
+    expect(options.map((o) => o.detail)).toEqual(['simple', 'detaille']);
+    expect(display.showCity).toHaveBeenCalledTimes(2);
+    const detailed = shown[1] as CityGroup;
+    expect(display.showCity).toHaveBeenLastCalledWith(detailed, detailed.userData.extent, { keepView: true });
+    expect(binding.current()).toBe(detailed);
+    expect(store.get().zoneData).toBe(data); // données gardées, rien n'est rechargé
+    expect(store.get().city).toMatchObject({ status: 'prete', triangles: detailed.userData.stats.triangles });
+    const buildings = detailed.getObjectByName('buildings')!;
+    expect(buildings.userData.stats.detail).toBe('detaille');
+    expect(detailed.userData.stats.triangles).toBeGreaterThan((shown[0] as CityGroup).userData.stats.triangles);
+  });
+
+  it('sans données, changer de niveau ne construit rien', async () => {
+    const build = vi.fn();
+    const { store, binding } = setup({ build });
+    store.set({ buildingDetail: 'detaille' });
+    await binding.settled();
+    expect(build).not.toHaveBeenCalled();
   });
 });

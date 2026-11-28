@@ -222,3 +222,25 @@ describe('buildCity : terrain et eau', () => {
     expect(terrain.geometry.boundingBox!.min.y).toBeCloseTo(terrain.geometry.boundingBox!.max.y, 6);
   });
 });
+
+describe('buildCity : niveau de détail des bâtiments', () => {
+  it('Simple par défaut (toits plats, comme avant) ; Détaillé : toits à pans, mêmes autres couches', () => {
+    const data = albiZoneData();
+    const before = buildCity(data);
+    const simple = buildCity(data, { detail: 'simple' });
+    const detailed = buildCity(data, { detail: 'detaille' });
+    const buildingsOf = (city: CityGroup) => city.getObjectByName('buildings')!;
+    expect(buildingsOf(before).userData.stats.detail).toBe('simple');
+    expect(buildingsOf(simple).userData.stats.triangles).toBe(buildingsOf(before).userData.stats.triangles);
+    expect(buildingsOf(detailed).userData.stats.detail).toBe('detaille');
+    expect(buildingsOf(detailed).userData.stats.roofs.byKind['deux-pans'] + buildingsOf(detailed).userData.stats.roofs.byKind.croupe).toBeGreaterThan(0);
+    expect(buildingsOf(detailed).userData.stats.triangles).toBeGreaterThan(buildingsOf(simple).userData.stats.triangles);
+    // Les autres couches ne dépendent pas du niveau de détail.
+    for (const name of ['terrain', 'sol']) {
+      const count = (city: CityGroup): number => meshes(city.getObjectByName(name)!).reduce((sum, m) => sum + triangleCount(m.geometry), 0);
+      expect(count(detailed)).toBe(count(simple));
+    }
+    // `buildings.detail` l'emporte.
+    expect(buildingsOf(buildCity(data, { detail: 'detaille', buildings: { detail: 'simple' } })).userData.stats.detail).toBe('simple');
+  });
+});

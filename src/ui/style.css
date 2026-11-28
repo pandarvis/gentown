@@ -627,6 +627,16 @@ body {
   background: #fff;
 }
 
+.nav-bar__detail {
+  align-items: center;
+}
+
+.nav-bar__detail-label {
+  padding: 0 0.45rem 0 0.5rem;
+  color: #6b645b;
+  font-size: 0.85em;
+}
+
 .nav-bar__mode[aria-pressed='true'] {
   background: #fff;
   border-color: #d9480f;

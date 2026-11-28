@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { INITIAL_NAVIGATION } from '../scene/navigation/settings';
 import {
+  buildingDetailView,
   compassView,
+  DETAIL_STORAGE_KEY,
   HELP_STORAGE_KEY,
   helpLines,
   NAVIGATION_TEXTS,
   navigationPanelView,
+  readBuildingDetail,
   readHelpHidden,
+  writeBuildingDetail,
   writeHelpHidden,
 } from './navigationPanelModel';
 
@@ -94,5 +98,38 @@ describe('panneau de navigation', () => {
     expect(readHelpHidden(refused)).toBe(false);
     expect(() => writeHelpHidden(refused, true)).not.toThrow();
     expect(readHelpHidden(null)).toBe(false);
+  });
+});
+
+describe('panneau de navigation : niveau de détail des bâtiments', () => {
+  it('Simple par défaut ; Détaillé retenu dans le stockage local ; stockage refusé ou abîmé toléré', () => {
+    const data = new Map<string, string>();
+    const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+    expect(readBuildingDetail(storage)).toBe('simple');
+    writeBuildingDetail(storage, 'detaille');
+    expect(data.get(DETAIL_STORAGE_KEY)).toBe('detaille');
+    expect(readBuildingDetail(storage)).toBe('detaille');
+    writeBuildingDetail(storage, 'simple');
+    expect(readBuildingDetail(storage)).toBe('simple');
+    data.set(DETAIL_STORAGE_KEY, 'n’importe quoi');
+    expect(readBuildingDetail(storage)).toBe('simple');
+    const refused = {
+      getItem: () => {
+        throw new Error('refusé');
+      },
+      setItem: () => {
+        throw new Error('refusé');
+      },
+    };
+    expect(readBuildingDetail(refused)).toBe('simple');
+    expect(() => writeBuildingDetail(refused, 'detaille')).not.toThrow();
+    expect(readBuildingDetail(null)).toBe('simple');
+  });
+
+  it('un seul bouton enfoncé, libellés en français', () => {
+    expect(buildingDetailView('simple')).toEqual({ simplePressed: true, detailedPressed: false });
+    expect(buildingDetailView('detaille')).toEqual({ simplePressed: false, detailedPressed: true });
+    expect(NAVIGATION_TEXTS.detailSimple).toBe('Simple');
+    expect(NAVIGATION_TEXTS.detailDetailed).toBe('Détaillé');
   });
 });

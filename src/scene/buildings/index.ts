@@ -21,6 +21,41 @@ export {
 } from './faces';
 export { buildingGround, terrainMinUnder, type BuildingGround, type GroundSource } from './ground';
 export { flatRoof, triangulatePolygon } from './roof';
+export {
+  BUILDING_DETAILS,
+  DEFAULT_BUILDING_DETAIL,
+  detailBuilders,
+  isBuildingDetail,
+  type BuildingDetail,
+  type DetailBuilders,
+} from './detail';
+export {
+  createDetailedRoof,
+  detailedRoof,
+  emptyRoofStats,
+  fieldHeight,
+  parapetRoofFacets,
+  pitchedField,
+  pitchedRoofFacets,
+  type PitchedField,
+  type RoofPlane,
+  type RoofStats,
+} from './detailedRoof';
+export {
+  defaultPitchDeg,
+  planRoof,
+  ROOF_KINDS,
+  ROOF_REASONS,
+  ROOF_SETTINGS,
+  sourcePart,
+  type RoofKind,
+  type RoofPlan,
+  type RoofReason,
+  type RoofWing,
+} from './roofPlan';
+export { decomposeWings, WING_SETTINGS } from './roofWings';
+export { convexHull, minAreaRect, rectCoordinates, type OrientedRect } from './orientedRect';
+export { buildingRandom } from './seed';
 export { isSimpleRing, isValidPolygon, simplifyFootprint, simplifyPolygon, simplifyRing } from './simplify';
 export {
   BUILDING_COLORS,

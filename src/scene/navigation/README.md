@@ -25,8 +25,9 @@ affiché).
 
 L'état courant est recopié dans `appState.navigation` (`src/main.ts`). Le panneau
 (`src/ui/navigationPanel.ts`, en bas au centre) affiche « Vue du ciel » / « Vue piéton »,
-« Recentrer », « Plus vite », la flèche du nord et l'aide des commandes (masquable, retenu
-dans `localStorage`).
+« Recentrer », « Plus vite », la bascule « Bâtiments : Simple / Détaillé » (`appState.buildingDetail`,
+voir `src/scene/buildings/README.md`), la flèche du nord et l'aide des commandes (masquable ;
+aide et niveau de détail retenus dans `localStorage`).
 
 ## Commandes
 

@@ -102,6 +102,12 @@ Le passage d'une vue à l'autre est une courte animation, immédiate si le syst�
 de réduire les animations. L'aide des commandes s'affiche au-dessus des boutons (« ? » pour
 la montrer ou la masquer). Détails : `src/scene/navigation/README.md`.
 
+« Bâtiments : Simple / Détaillé », dans le même panneau, choisit le niveau de détail des
+bâtiments : Simple (murs et toits plats, le plus léger) ou Détaillé (toits à deux pans, en
+croupe ou composés d'après les altitudes du toit de l'IGN, acrotères sur les toits plats).
+La ville est reconstruite sur place, sans recharger les données ; le choix est retenu d'une
+visite à l'autre. Détails : `src/scene/buildings/README.md`.
+
 ### Cadrer la vue à fabriquer
 
 « Cadrer la vue », dans la barre du bas, affiche par-dessus la ville le cadre exact de la

@@ -2,18 +2,20 @@ import type { NavigationController } from '../scene/navigation/controller';
 import type { AppState, Store } from '../state';
 import { framingButtonView } from './framingPanelModel';
 import {
+  buildingDetailView,
   compassView,
   helpLines,
   NAVIGATION_TEXTS as T,
   navigationPanelView,
   readHelpHidden,
+  writeBuildingDetail,
   writeHelpHidden,
 } from './navigationPanelModel';
 
 export interface NavigationPanelOptions {
   readonly store: Store<AppState>;
   readonly navigation: NavigationController;
-  /** Stockage où retenir l'aide masquée (par défaut `localStorage`). */
+  /** Stockage où retenir l'aide masquée et le niveau de détail (par défaut `localStorage`). */
   readonly storage?: Storage | null;
 }
 
@@ -117,7 +119,18 @@ export function mountNavigationPanel(parent: HTMLElement, options: NavigationPan
   turnRight.setAttribute('aria-label', T.turnRightTitle);
   turns.append(turnLeft, turnRight);
 
-  bar.append(modes, recenter, framing, fastLabel, ...(navigation.quarterTurns ? [turns] : []), compass, helpToggle);
+  // Niveau de détail des bâtiments (`appState.buildingDetail`) : la ville est reconstruite.
+  const detail = el('div', 'nav-bar__modes nav-bar__detail');
+  detail.setAttribute('role', 'group');
+  detail.setAttribute('aria-label', T.detailGroup);
+  detail.title = T.detailGroup;
+  const detailLabel = el('span', 'nav-bar__detail-label', T.detail);
+  detailLabel.setAttribute('aria-hidden', 'true');
+  const simple = button('nav-bar__mode', T.detailSimple, T.detailSimpleTitle);
+  const detailed = button('nav-bar__mode', T.detailDetailed, T.detailDetailedTitle);
+  detail.append(detailLabel, simple, detailed);
+
+  bar.append(modes, recenter, framing, fastLabel, ...(navigation.quarterTurns ? [turns] : []), detail, compass, helpToggle);
 
   const help = el('aside', 'nav-help');
   help.id = 'nav-help';
@@ -158,6 +171,9 @@ export function mountNavigationPanel(parent: HTMLElement, options: NavigationPan
     framing.disabled = frameView.disabled;
     framing.setAttribute('aria-pressed', String(frameView.pressed));
     fast.checked = view.fast;
+    const detailView = buildingDetailView(store.get().buildingDetail);
+    simple.setAttribute('aria-pressed', String(detailView.simplePressed));
+    detailed.setAttribute('aria-pressed', String(detailView.detailedPressed));
     help.hidden = helpHidden;
     helpToggle.setAttribute('aria-expanded', String(!helpHidden));
     helpToggle.title = helpHidden ? T.helpShow : T.helpHide;
@@ -180,6 +196,12 @@ export function mountNavigationPanel(parent: HTMLElement, options: NavigationPan
     store.set({ framing: { ...current, active: !current.active } });
   });
   fast.addEventListener('change', () => navigation.setFast(fast.checked));
+  const setDetail = (value: 'simple' | 'detaille'): void => {
+    writeBuildingDetail(storage, value);
+    store.set({ buildingDetail: value });
+  };
+  simple.addEventListener('click', () => setDetail('simple'));
+  detailed.addEventListener('click', () => setDetail('detaille'));
   compass.addEventListener('click', () => navigation.faceNorth());
   turnLeft.addEventListener('click', () => navigation.turnQuarter('gauche'));
   turnRight.addEventListener('click', () => navigation.turnQuarter('droite'));
@@ -222,7 +244,8 @@ export function mountNavigationPanel(parent: HTMLElement, options: NavigationPan
       state.navigation !== previous.navigation ||
       state.framing !== previous.framing ||
       state.zone !== previous.zone ||
-      state.city !== previous.city
+      state.city !== previous.city ||
+      state.buildingDetail !== previous.buildingDetail
     ) {
       render();
     }

@@ -7,8 +7,17 @@ import { mountCommuneSearch } from './ui/communeSearch';
 import { mountFramingPanel } from './ui/framingPanel';
 import { showMessage } from './ui/message';
 import { mountNavigationPanel } from './ui/navigationPanel';
+import { readBuildingDetail } from './ui/navigationPanelModel';
 import { mountZoneLoadPanel } from './ui/zoneLoadPanel';
 import { mountZoneMap } from './ui/zoneMap';
+
+function storageOrNull(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
 
 const container = document.querySelector<HTMLElement>('#app');
 if (!container) {
@@ -54,6 +63,9 @@ mountZoneLoadPanel(document.body, {
 // Ville 3D : construite dès que les données de la zone arrivent (« Construction de la
 // ville… » dans le panneau), affichée et cadrée dans la vue ; remplacée (mémoire libérée)
 // quand la zone ou la commune change.
+// Niveau de détail des bâtiments (« Simple » / « Détaillé », panneau de navigation) : retenu
+// dans `localStorage` ; en changer reconstruit la ville sans recharger les données.
+appState.set({ buildingDetail: readBuildingDetail(storageOrNull()) });
 const cityView = bindCityView({ store: appState, display: viewer });
 
 // Navigation : vue du ciel et vue piéton. L'état courant est recopié dans
