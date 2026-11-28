@@ -14,3 +14,6 @@
 [verify]
 commands = ["npm ci", "npm test", "npm run build"]
 # allow_unverified = true
+
+[git]
+push_branch = "main"
