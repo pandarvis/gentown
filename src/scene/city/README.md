@@ -36,7 +36,13 @@ Fonctions pures : ni DOM ni WebGL, elles tournent dans Node (tests).
   change, la même zone est reconstruite avec les mêmes données (rien n'est rechargé) et
   affichée avec `showCity(group, extent, { keepView: true })` : caméra, mode de navigation
   et sol de marche restent tels quels ;
-- l'avancement est dans `appState.city` (`CityBuildState`).
+- l'avancement est dans `appState.city` (`CityBuildState`) ;
+- **façades du mode Détaillé autour du point visé** (`CityDisplay.viewFocus`, la cible en vue
+  du ciel, l'œil en vue piéton) : une nouvelle zone les construit autour de son centre ;
+  passer en Détaillé les centre sur le point visé ; et quand des bâtiments sont restés sans
+  façades (zone de plus de 1,5 km environ), la ville est reconstruite autour du point visé
+  dès que la vue s'est posée (deux relevés d'une seconde à moins de 5 m) à plus de 250 m
+  (`FACADE_REFOCUS`) du centre des façades. Même zone, vue gardée ; en mode Simple, jamais.
 
 ## Terrain et eau
 
@@ -65,6 +71,9 @@ autres : elle est notée dans `userData.failures` (et dans le panneau). Les note
 `detail` : niveau de détail des bâtiments, `'simple'` (défaut, toits plats, le rendu
 d'origine) ou `'detaille'` (toits à pans, acrotères ; voir `src/scene/buildings/README.md`),
 passé à `buildBuildings` (`buildings.detail` l'emporte) ;
+`facadeFocus` : point de vue des façades du mode Détaillé (repère local ; défaut le centre de
+la zone, `null` pour toutes ; voir `FACADE_SETTINGS.maxDistanceM`). Les axes des rues
+OpenStreetMap (hors tunnels) sont passés aux bâtiments (`streets`) pour placer les portes.
 `terrain`, `buildings`, `ground` : réglages de chaque module (l'emprise du terrain est par
 défaut celle de la zone ; `ground.geoFrame` vaut par défaut `zoneData.frame`, pour
 reconnaître le Pont-Vieux d'Albi par sa position) ; `monuments` : registre des monuments
@@ -132,6 +141,18 @@ Le mode Détaillé double à peu près les triangles des bâtiments (+ 40 % pour
 la durée de construction ; la fluidité ne bouge pas. Passer de l'un à l'autre ne
 recharge rien et ne déplace pas la caméra ; revenir en Simple redonne exactement les
 mêmes triangles.
+
+### Façades (28/11/2026, même machine, Chrome, fenêtre 1 400 × 850, centre 2.1426, 43.9285)
+
+| Zone | Mode | Triangles (ville) | Dessinés | Construction | Images / s |
+| ---- | ---- | ----------------- | -------- | ------------ | ---------- |
+| 1 km × 1 km | Détaillé (façades partout) | 1 093 222 | 2 151 125 | 1,2 s | 60 (vue d'ensemble, vue du ciel rapprochée, vue piéton) |
+| 3 km × 3 km | Simple | 469 097 | 730 369 | 0,7 s | 60 |
+| | Détaillé (façades à 750 m du point visé) | 2 344 430 | 4 481 811 | 2,7 s | 60, rotation comprise |
+| | recentrage à 1 km à l'est | 1 860 930 | | 2,5 s | 46 pendant la construction, puis 60 |
+
+Mémoire JavaScript à 3 km en Détaillé : 263 Mo. La reconstruction qui recentre les façades
+fige la vue le temps de la couche des bâtiments (environ 2 s à 3 km).
 
 60 images / s est la limite de l'écran (synchronisation verticale). Mémoire graphique
 stable d'une zone à l'autre (11 géométries pour une ville, aucune accumulation).
