@@ -532,7 +532,7 @@ export function emptyRoofStats(): RoofStats {
 }
 
 /** Un point à l'intérieur d'un morceau d'emprise (centre de son premier triangle). */
-function interiorPoint(polygon: FootprintPolygon): LocalPoint {
+export function interiorPoint(polygon: FootprintPolygon): LocalPoint {
   const [a, b, c] = triangulatePolygon(polygon);
   if (!a || !b || !c) return polygon.outer[0]!;
   return { x: (a.x + b.x + c.x) / 3, y: (a.y + b.y + c.y) / 3 };

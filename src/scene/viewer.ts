@@ -1,5 +1,6 @@
 import { MathUtils, OrthographicCamera, PCFShadowMap, Vector3, WebGLRenderer, type Camera, type Object3D, type PerspectiveCamera } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { ScenePoint } from '../geo/sceneAxes';
 import type { CityUserData } from './city/buildCity';
 import type { SceneExtent } from './city/stats';
 import { applyFraming, CAMERA_DEFAULTS, computeAspect, createCamera, resizeCamera } from './camera';
@@ -44,6 +45,11 @@ export interface Viewer {
   showCity(group: Object3D, extent: SceneExtent | null, options?: { readonly keepView?: boolean }): void;
   /** Retire la ville affichée et libère sa mémoire. */
   clearCity(): void;
+  /**
+   * Point visé (scène) : la cible des contrôles en vue du ciel, l'œil en vue piéton et
+   * pendant les transitions. Centre des façades du mode Détaillé (`bindCityView`).
+   */
+  viewFocus(): ScenePoint;
   /** Recadre la caméra sur la ville affichée (vue d'ensemble), sans animation. */
   frameCity(): void;
   /**
@@ -229,6 +235,11 @@ export function createViewer(container: HTMLElement, options: ViewerOptions = {}
       extent = null;
       framing = null;
       navigation.setCity(null, null, null);
+    },
+    viewFocus() {
+      const nav = navigation.state();
+      const p = nav.mode === 'ciel' && !nav.transition ? controls.target : camera.position;
+      return { x: p.x, y: p.y, z: p.z };
     },
     frameCity,
     setProjection(next) {

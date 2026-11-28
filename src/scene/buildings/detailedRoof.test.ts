@@ -147,8 +147,10 @@ describe('toits du mode Détaillé : deux pans', () => {
     const group = buildBuildings([building], flatHeightmap(100), { detail: 'detaille' });
     const mesh = group.children[0] as BuildingMesh;
     expect(openEdges(mesh, 99)).toBe(0);
-    // 4 murs + 2 pans + 2 pignons.
-    expect(mesh.userData.facetCount).toBe(8);
+    // 4 murs + 2 pans + 2 pignons (murs extrudés, sans façades).
+    const plainWalls = buildBuildings([building], flatHeightmap(100), { detail: 'detaille', facades: false });
+    expect(openEdges(plainWalls.children[0] as BuildingMesh, 99)).toBe(0);
+    expect((plainWalls.children[0] as BuildingMesh).userData.facetCount).toBe(8);
     const stats = (group.userData as BuildingsGroupUserData).stats;
     expect(stats.detail).toBe('detaille');
     expect(stats.roofs!.byKind['deux-pans']).toBe(1);
@@ -308,7 +310,8 @@ describe('toits du mode Détaillé : sans donnée, stabilité', () => {
 
   it('même entrée → même toit (facettes identiques, d’une construction à l’autre)', () => {
     const buildings = syntheticCity(300, 600, 7);
-    const options = { detail: 'detaille' as const, zoneBounds: { minX: -250, minY: -250, maxX: 250, maxY: 250 } };
+    // Toits seuls (la stabilité des façades est vérifiée dans facade.test.ts).
+    const options = { detail: 'detaille' as const, facades: false, zoneBounds: { minX: -250, minY: -250, maxX: 250, maxY: 250 } };
     const a = buildBuildings(buildings, flatHeightmap(100), options);
     const b = buildBuildings(buildings, flatHeightmap(100), options);
     expect(a.children.length).toBe(b.children.length);
@@ -368,8 +371,9 @@ describe('toits du mode Détaillé : bord de la zone', () => {
     }
     // Faîtage à 2 m au-dessus de la gouttière (sol 100 m, gouttière 106 m), comme entier.
     expect(top).toBeCloseTo(108, 4);
-    // 4 murs (dont la coupe) + 2 pans + 2 pignons (dont la coupe).
-    expect(mesh.userData.facetCount).toBe(8);
+    // 4 murs (dont la coupe) + 2 pans + 2 pignons (dont la coupe), murs extrudés sans façades.
+    const plainWalls = buildBuildings([building], flatHeightmap(100), { detail: 'detaille', zoneBounds: zone, facades: false });
+    expect((plainWalls.children[0] as BuildingMesh).userData.facetCount).toBe(8);
   });
 });
 
@@ -396,7 +400,7 @@ describe('niveau de détail', () => {
 
   it('options.roof l’emporte sur le niveau de détail', () => {
     const building = house(rotatedRect(0, 0, 20, 8, 0), { altitudes: roofData(140, 142) });
-    const group = buildBuildings([building], flatHeightmap(100), { detail: 'detaille', roof: flatRoof });
+    const group = buildBuildings([building], flatHeightmap(100), { detail: 'detaille', roof: flatRoof, facades: false });
     expect((group.children[0] as BuildingMesh).userData.facetCount).toBe(5);
     expect((group.userData as BuildingsGroupUserData).stats.roofs).toBeNull();
   });

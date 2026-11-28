@@ -7,7 +7,7 @@
  */
 import type { Building, BuildingCategory, FootprintPolygon } from '../../data/buildings';
 import type { ZoneSource } from '../../data/zone';
-import type { LocalBBox } from '../../geo/types';
+import type { LocalBBox, LocalPoint } from '../../geo/types';
 import { PALETTE } from '../palette';
 import type { BuildingDetail } from './detail';
 
@@ -56,7 +56,19 @@ export interface LocalPoint3 {
  */
 export interface Facet {
   readonly triangles: readonly LocalPoint3[];
+  /**
+   * Sous-partie, attribut à part de la catégorie (qui reste celle du bâtiment) :
+   * `ouverture` pour le fond et les tableaux d'une fenêtre ou d'une porte (façades du
+   * mode Détaillé). Absente pour tout le reste. Dans le mesh : `userData.facetParts`.
+   */
+  readonly part?: FacetPart;
 }
+
+/** Sous-parties d'une facette (`Facet.part`), sans effet sur sa catégorie. */
+export type FacetPart = 'ouverture';
+
+/** Codes de `userData.facetParts` (indice = code ; 0 : aucune sous-partie). */
+export const FACET_PARTS: readonly (FacetPart | null)[] = [null, 'ouverture'];
 
 /** Réglages de `buildBuildings`. */
 export interface BuildBuildingsOptions {
@@ -102,6 +114,23 @@ export interface BuildBuildingsOptions {
    * des monuments (`src/scene/monuments/`).
    */
   readonly models?: BuildingModelProvider | null;
+  /**
+   * Axes des rues (repère local), pour placer les portes du mode Détaillé sur le mur qui
+   * regarde la rue la plus proche. Défaut : aucune (porte sur le plus long mur libre).
+   * `buildCity` y passe les routes OpenStreetMap.
+   */
+  readonly streets?: readonly (readonly LocalPoint[])[] | null;
+  /**
+   * `false` : murs extrudés (sans fenêtres ni bandes) même en mode Détaillé. Défaut : façades
+   * en mode Détaillé (`facade.ts`), jamais en Simple.
+   */
+  readonly facades?: boolean;
+  /**
+   * Point de vue (repère local) des façades du mode Détaillé : seuls les bâtiments à moins
+   * de `FACADE_SETTINGS.maxDistanceM` en ont (budget des grandes zones). Défaut `null` :
+   * tous. `buildCity` y passe le centre de la zone, ou le point visé par la vue.
+   */
+  readonly facadeFocus?: LocalPoint | null;
 }
 
 /** Ce que reçoit `BuildingModel.build`. */
