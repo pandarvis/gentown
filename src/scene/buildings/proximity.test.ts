@@ -39,8 +39,8 @@ describe('détail par proximité : tuiles', () => {
     expect(tileDistance('2,0', { x: 0, y: 0 }, 100)).toBeCloseTo(200);
   });
 
-  it('réglages par défaut : tuiles de 250 m, rayon de 500 m, hystérésis de 150 m', () => {
-    expect(PROXIMITY_SETTINGS).toEqual({ tileSizeM: 250, radiusM: 500, hysteresisM: 150 });
+  it('réglages par défaut : tuiles de 200 m, rayon de 500 m, hystérésis de 150 m', () => {
+    expect(PROXIMITY_SETTINGS).toEqual({ tileSizeM: 200, radiusM: 500, hysteresisM: 150 });
   });
 
   it('choix selon la distance : tout bâtiment dont le centre est dans le rayon est dans une tuile détaillée, aucune tuile au-delà du rayon', () => {

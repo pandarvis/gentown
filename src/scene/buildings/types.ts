@@ -137,7 +137,8 @@ export interface BuildBuildingsOptions {
   /**
    * Point de vue (repère local) des façades du mode Détaillé : seuls les bâtiments à moins
    * de `FACADE_SETTINGS.maxDistanceM` en ont (budget des grandes zones). Défaut `null` :
-   * tous. `buildCity` y passe le centre de la zone, ou le point visé par la vue.
+   * tous. La ville (`buildCity`) ne s'en sert plus : elle a le détail par proximité
+   * (`src/scene/city/detailTiles.ts`), par tuiles autour du point visé.
    */
   readonly facadeFocus?: LocalPoint | null;
   /**

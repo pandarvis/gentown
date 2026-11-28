@@ -158,6 +158,8 @@ class Growable<T extends Float32Array | Uint32Array> {
 /** Ce qui s'accumule pour un mesh de catégorie. */
 class CategoryBuffer {
   readonly positions = new Growable(new Float32Array(3 * 4096), (n) => new Float32Array(n));
+  /** Normales, calculées triangle par triangle (comme `computeVertexNormals`, sans repasser sur tout le mesh à la fin). */
+  readonly normals = new Growable(new Float32Array(3 * 4096), (n) => new Float32Array(n));
   readonly buildingIndex = new Growable(new Uint32Array(4096), (n) => new Uint32Array(n));
   readonly facetIndex = new Growable(new Uint32Array(4096), (n) => new Uint32Array(n));
   readonly buildingIds: string[] = [];
@@ -173,11 +175,25 @@ class CategoryBuffer {
   /** Ajoute un triangle (sommets dans le sens trigonométrique vu de l'extérieur). */
   triangle(a: LocalPoint3, b: LocalPoint3, c: LocalPoint3): void {
     const building = this.buildingIds.length - 1;
-    for (const p of [a, b, c]) {
-      // Passage obligé par `localToScene` : seul endroit qui connaît les axes de la scène.
-      const s = localToScene(p, p.z - this.altitudeOffset);
-      this.positions.push3(s.x, s.y, s.z);
-    }
+    // Passage obligé par `localToScene` : seul endroit qui connaît les axes de la scène.
+    const sa = localToScene(a, a.z - this.altitudeOffset);
+    const sb = localToScene(b, b.z - this.altitudeOffset);
+    const sc = localToScene(c, c.z - this.altitudeOffset);
+    this.positions.push3(sa.x, sa.y, sa.z);
+    this.positions.push3(sb.x, sb.y, sb.z);
+    this.positions.push3(sc.x, sc.y, sc.z);
+    // Normale de la face, exactement comme `computeVertexNormals` de three.js sur une géométrie
+    // non indexée : (C − B) × (A − B) sur les positions Float32, rangée en Float32, puis normalisée.
+    const f = Math.fround;
+    const ax = f(sa.x), ay = f(sa.y), az = f(sa.z);
+    const bx = f(sb.x), by = f(sb.y), bz = f(sb.z);
+    const cbx = f(sc.x) - bx, cby = f(sc.y) - by, cbz = f(sc.z) - bz;
+    const abx = ax - bx, aby = ay - by, abz = az - bz;
+    const nx = f(cby * abz - cbz * aby);
+    const ny = f(cbz * abx - cbx * abz);
+    const nz = f(cbx * aby - cby * abx);
+    const inv = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+    for (let k = 0; k < 3; k++) this.normals.push3(nx * inv, ny * inv, nz * inv);
     this.buildingIndex.push3(building, building, building);
     this.facetIndex.push3(this.facets, this.facets, this.facets);
     this.triangles++;
@@ -210,7 +226,7 @@ class CategoryBuffer {
     geometry.setAttribute(BUILDING_INDEX_ATTRIBUTE, new BufferAttribute(this.buildingIndex.toArray(), 1));
     geometry.setAttribute(FACET_INDEX_ATTRIBUTE, new BufferAttribute(this.facetIndex.toArray(), 1));
     // Géométrie non indexée : chaque sommet reçoit la normale de sa face (facettes nettes).
-    geometry.computeVertexNormals();
+    geometry.setAttribute('normal', new Float32BufferAttribute(this.normals.toArray(), 3));
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
 

@@ -17,12 +17,28 @@ const group = buildBuildings(buildings, zoneData.terrain, {
 scene.add(group);
 ```
 
+Pas à pas (pour rendre la main au navigateur entre deux bâtiments), même résultat :
+
+```ts
+const builder = createBuildingsBuilder(buildings, zoneData.terrain, options);
+for (const building of buildings) builder.add(building); // découpable en tranches
+const group = builder.finish();
+```
+
+Dans la ville, le mode Détaillé construit façades et petits volumes **par tuiles, autour du
+point visé** (« Détail par proximité » plus bas, `src/scene/city/detailTiles.ts`).
+
 Fonction pure : ni DOM ni WebGL, elle tourne dans Node (tests). Les bâtiments sont
 assemblés dans la vue par `src/scene/city/`.
 
 ## Fichiers
 
-- `buildBuildings.ts` : `buildBuildings`, fusion par catégorie, `userData` des meshes.
+- `buildBuildings.ts` : `buildBuildings`, `createBuildingsBuilder` (pas à pas), `resolveModels`,
+  fusion par catégorie, `userData` des meshes.
+- `proximity.ts` : détail par proximité, la règle (`PROXIMITY_SETTINGS`, `selectDetailTiles`,
+  `detailTilesChange`, `sortByTile`).
+- `visibility.ts` : masquer des bâtiments d'un mesh sans le reconstruire (`setHiddenBuildings`,
+  `drawnTriangleRanges`, `drawnTriangleCount`).
 - `simplify.ts` : Douglas-Peucker sur les emprises, contrôle de validité des anneaux.
 - `clip.ts` : découpe des emprises par le rectangle de la zone (`clipFootprint`).
 - `ground.ts` : altitude du sol et de la base de chaque bâtiment.
@@ -219,13 +235,15 @@ corniche. Pas de bandes sous `minBandsHeightM` (2,2 m de haut).
 
 ### Budget (`FACADE_SETTINGS`)
 
-`minWallLengthM`, `maxWindowsPerWall` (par rangée), et `maxDistanceM` (750 m) : seuls les
+`minWallLengthM`, `maxWindowsPerWall` (par rangée), et `maxDistanceM` (750 m, budget de
+`buildBuildings` seul : la ville utilise désormais le détail par proximité, plus bas) : seuls les
 bâtiments dont le centre d'emprise est à moins de cette distance du **point de vue**
 (`options.facadeFocus`, repère local) ont des façades ; les autres gardent les murs
 extrudés et leur toit détaillé (`stats.facades.beyondDistance`). Sans `facadeFocus`, pas de
 limite. Dans l'application, le point de vue est le centre de la zone à la construction, puis
 le point visé par la vue (`bindCityView`, `src/scene/city/`) : une zone de 1 km de côté a
-ses façades partout, une zone de 3 km autour de l'endroit regardé.
+ses façades partout, une zone de 3 km autour de l'endroit regardé. (C'était le budget de la
+ville avant le détail par proximité ; `buildCity` ne passe plus de `facadeFocus` ici.)
 
 ### Fonction de toit (`RoofBuilder`)
 
@@ -389,6 +407,65 @@ du plan avant les petits volumes (une vitrine remplace une fenêtre, `stats.extr
   est une `ouverture` (1).
 - Coût : cheminée et bandeau 6 facettes, 12 triangles ; balcon 10 facettes, une trentaine
   de triangles ; lucarne 7 facettes et le creux de sa fenêtre, une trentaine de triangles.
+
+## Détail par proximité (mode Détaillé, grandes zones)
+
+Façades et petits volumes coûtent cher (1,25 million de triangles par km² au centre d'Albi) :
+sur une zone de 6 km, la ville entière en Détaillé complet dépasserait 15 millions de
+triangles et une quinzaine de secondes de construction sans rendre la main (3 km : 7 millions,
+7,8 s). Dans la ville (`buildCity`), le mode Détaillé est
+donc construit en deux niveaux :
+
+- **partout, version légère** : murs extrudés et **toits détaillés** (pans, croupes, acrotères ;
+  `facades: false`). Les toits restent partout : c'est ce qu'on voit de loin, et ils coûtent
+  peu (environ deux fois les triangles du mode Simple) ;
+- **près du point visé, version complète** : façades (fenêtres, portes, soubassements,
+  corniches) et petits volumes (cheminées, lucarnes, balcons, devantures).
+
+### La règle (`proximity.ts`, `PROXIMITY_SETTINGS`)
+
+- La zone est découpée en **tuiles carrées de `tileSizeM` = 200 m** (repère local, origine au
+  centre de la zone). Un bâtiment appartient à la tuile du **centre de son emprise** entière
+  (milieu de son rectangle englobant, avant découpe).
+- Une tuile est **détaillée** si son point le plus proche du **point visé** est à moins de
+  `radiusM` = **500 m** : tout bâtiment dont le centre est à moins de 500 m du point visé est
+  complet ; aucun ne l'est au-delà de 500 m + la diagonale d'une tuile (783 m).
+- **Hystérésis** de `hysteresisM` = 150 m : une tuile déjà détaillée le reste jusqu'à 650 m.
+  Un va-et-vient de moins de 150 m ne construit ni ne retire rien (testé).
+- Le **point visé** est celui de la vue : la cible en vue du ciel, l'œil en vue piéton
+  (`CityDisplay.viewFocus`), relevé toutes les 500 ms (`FOCUS_WATCH_MS`, `bindCityView`).
+  Une nouvelle zone part du centre de la zone ; passer en Détaillé part du point visé.
+- Les **monuments à modèle** (cathédrale) ne sont jamais en tuile : ils sont pareils dans les
+  deux niveaux.
+- Réglable : `buildCity(zoneData, { proximity: { radiusM: 800 } })` ; `proximity: false` ou
+  `facadeFocus: null` : toute la ville en Détaillé complet, d'un bloc (le rendu d'avant).
+
+### Mise à jour quand on se déplace (`src/scene/city/detailTiles.ts`)
+
+- La version légère est construite une fois, **bâtiments triés par tuile** (`sortByTile`) : les
+  triangles d'une tuile sont contigus dans chaque mesh.
+- Une tuile détaillée est un petit groupe de meshes à part (`buildings-tile-<ix>,<iy>`), dans le
+  groupe `buildings-details`. Ses bâtiments sont **masqués dans la version légère** sans rien
+  reconstruire : `setHiddenBuildings` range les triangles gardés en morceaux contigus
+  (`geometry.groups`, matériau en tableau). three.js ne dessine, n'ombre et ne touche au lancer
+  de rayons que ces morceaux ; l'export (`facetSourcesOf`) et les comptes (`cityStats`) aussi.
+- Une mise à jour construit **la tuile la plus proche d'abord**, une à la fois, **en tranches
+  de 8 ms** (`DETAIL_SLICE_MS`, `createBuildingsBuilder` : un bâtiment à la fois) en rendant la
+  main au navigateur entre deux (une image) ; la tuile n'apparaît, et ses bâtiments ne
+  disparaissent de la version légère, que quand elle est **finie, d'un bloc** : jamais de trou.
+  Les tuiles trop loin sont retirées et libérées. Une seule mise à jour à la fois ; si le point
+  visé bouge pendant ce temps, elle reprend le nouveau (une tuile devenue inutile en cours de
+  construction est abandonnée).
+- Un bâtiment d'une tuile détaillée est **exactement** celui d'une construction complète d'un
+  bloc (mêmes voisins pour les murs mitoyens et les balcons, mêmes rues, même hasard ; testé) :
+  le contexte des façades (`facadeContext`, index des emprises et des rues) est partagé par
+  toutes les tuiles. Les normales sont calculées au fil de la construction (bit pour bit celles
+  de `computeVertexNormals`, testé) : la fin d'une tuile ne fait plus que ranger les tableaux.
+- La ville n'est jamais reconstruite en entier pour suivre la vue ; seul le changement de
+  niveau (Simple / Détaillé) la reconstruit.
+
+Export : le détail par proximité n'appauvrit jamais l'export, voir « Export du cadre » dans
+`src/scene/city/README.md`. Mesures (1, 3, 6 km, Node et navigateur) : même fichier.
 
 ## Modèles détaillés (monuments)
 

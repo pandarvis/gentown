@@ -112,6 +112,7 @@ de millimètre (positions) ou à 10⁻⁸ (vecteurs unitaires).
 | `scale.metersPerCm` | m/cm | échelle au centre du cadre |
 | `scale.ratio`, `scale.label` | nombre, texte | 1700, « 1 cm ≈ 17 m » |
 | `screen.viewport`, `screen.frame` | px CSS | pour information : fenêtre et cadre à l'écran |
+| `detail` | `simple` ou `detaille`, **facultatif** | niveau de détail des bâtiments choisi à la validation (`appState.buildingDetail`) ; absent des cadrages validés avant lui |
 
 Règles :
 
@@ -127,6 +128,12 @@ Règles :
   rapport hauteur du cadre / hauteur de la vue (`exportCamera`).
 - Une même vue validée en perspective puis en orthographique donne la même `position`, la
   même `target`, le même `up` et la même échelle au centre.
+- **Niveau de détail** (`detail`, ajouté sans changer de version : champ facultatif, donc
+  compatible) : en `detaille`, tous les bâtiments vus dans le cadre sont exportés au niveau
+  Détaillé **complet** (façades, petits volumes), quelle que soit leur distance au point visé ;
+  le détail par proximité de la vue n'appauvrit jamais l'export (`buildExportCity`,
+  `src/scene/city/README.md`). Absent (ancien cadrage) : le niveau de la ville affichée.
+  `parseExportFrame` relit les cadrages avec ou sans ce champ et refuse une autre valeur.
 - Pour changer le contrat : augmenter `EXPORT_FRAME_VERSION` et adapter `parseExportFrame`.
 
 Exemple (cathédrale Sainte-Cécile et Pont-Vieux, A4 paysage, orthographique) :
@@ -157,7 +164,8 @@ Exemple (cathédrale Sainte-Cécile et Pont-Vieux, A4 paysage, orthographique) :
   },
   "view": { "mode": "ciel", "referenceDistance": 559.8535 },
   "scale": { "metersPerCm": 17.1894, "ratio": 1700, "label": "1 cm ≈ 17 m" },
-  "screen": { "viewport": { "width": 1600, "height": 900 }, "frame": { "left": 360, "top": 138.9, "width": 880, "height": 622.2 } }
+  "screen": { "viewport": { "width": 1600, "height": 900 }, "frame": { "left": 360, "top": 138.9, "width": 880, "height": 622.2 } },
+  "detail": "detaille"
 }
 ```
 

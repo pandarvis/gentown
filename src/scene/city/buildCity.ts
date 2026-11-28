@@ -16,7 +16,7 @@ import { applyPalette, type Palette } from '../palette';
 import { buildTerrain, type TerrainMeshOptions, type TerrainWaterSurface } from '../terrain';
 import { CITY_LAYER_LABELS, FLAT_RELIEF_STEP_M, flatRelief, planCity, type CityLayer, type CityPlan } from './plan';
 import { applyShadowFlags, cityStats, sceneExtent, type CityStats, type SceneExtent } from './stats';
-import { createCityBuildings, type CityDetails } from './detailTiles';
+import { createCityBuildings, createCityBuildingsAsync, type CityBuildingsInput, type CityDetails } from './detailTiles';
 import { cityWalkInputs } from './walk';
 import type { WalkInputs } from '../navigation/walkSurface';
 
@@ -93,6 +93,11 @@ export interface CityStep {
   /** « relief », « bâtiments », « routes, eau et végétation ». */
   readonly label: string;
   run(): Object3D;
+  /**
+   * Même couche, construite en tranches (`buildCityAsync`) : rend la main par `pause`
+   * entre deux tranches. Facultatif : sans elle, `run` d'un bloc.
+   */
+  runAsync?(hooks: { readonly pause: () => Promise<void>; readonly signal?: AbortSignal }): Promise<Object3D>;
 }
 
 /** Relief sur lequel tout est posé : le relief réel, ou un sol plat s'il manque. */
@@ -151,28 +156,7 @@ export function cityBuildSteps(
     // Sol plat : chaque bâtiment est posé dessus, même si son altitude IGN en diffère.
     batiments: () => {
       details = null;
-      const built = createCityBuildings({
-        buildings: zoneData.buildings!.buildings,
-        heightmap: getRelief(),
-        options: {
-          // Découpés net sur l'emprise de la zone, celle du terrain (`clipToZone: false` pour garder les bâtiments entiers).
-          zoneBounds: plan.bounds,
-          // Monuments connus remplacés par leur modèle détaillé (`monuments: false` pour les désactiver).
-          models: options.monuments === false ? null : monumentModels({ frame: zoneData.frame, ...options.monuments }),
-          ...(flat ? { groundTolerance: 0 } : {}),
-          // Niveau de détail (bascule « Simple / Détaillé » de l'interface).
-          ...(options.detail ? { detail: options.detail } : {}),
-          // Rues OpenStreetMap (hors tunnels) : la porte d'un bâtiment détaillé va sur le mur qui regarde la plus proche.
-          ...(zoneData.osm ? { streets: zoneData.osm.roads.filter((road) => !road.tunnel).map((road) => road.line) } : {}),
-          ...options.buildings,
-        },
-        // Détail par proximité (mode Détaillé) : façades et petits volumes dans les tuiles proches du point visé.
-        proximity: options.proximity === false || options.facadeFocus === null ? null : { ...PROXIMITY_SETTINGS, ...options.proximity },
-        focus: options.facadeFocus === undefined ? { x: 0, y: 0 } : options.facadeFocus,
-        palette: options.palette,
-        // `buildCityAsync` construit les tuiles de départ en tranches, après cette étape.
-        deferTiles: build.deferDetail === true,
-      });
+      const built = createCityBuildings(buildingsInput());
       details = built;
       return built.group;
     },
@@ -180,7 +164,44 @@ export function cityBuildSteps(
     sol: () => buildGround(zoneData.osm!, getRelief(), { geoFrame: zoneData.frame, ...options.ground }),
   };
 
-  const steps = plan.layers.map((layer): CityStep => ({ layer, label: CITY_LAYER_LABELS[layer], run: run[layer] }));
+  // Bâtiments en tranches (`buildCityAsync`) : la version de base, puis les tuiles de départ.
+  const runAsync: Partial<Record<CityLayer, CityStep['runAsync']>> = {
+    batiments: async ({ pause, signal }) => {
+      details = null;
+      const built = await createCityBuildingsAsync(buildingsInput(), { pause, signal });
+      details = built;
+      return built.group;
+    },
+  };
+
+  function buildingsInput(): CityBuildingsInput {
+    return {
+      buildings: zoneData.buildings!.buildings,
+      heightmap: getRelief(),
+      options: {
+        // Découpés net sur l'emprise de la zone, celle du terrain (`clipToZone: false` pour garder les bâtiments entiers).
+        zoneBounds: plan.bounds,
+        // Monuments connus remplacés par leur modèle détaillé (`monuments: false` pour les désactiver).
+        models: options.monuments === false ? null : monumentModels({ frame: zoneData.frame, ...options.monuments }),
+        ...(flat ? { groundTolerance: 0 } : {}),
+        // Niveau de détail (bascule « Simple / Détaillé » de l'interface).
+        ...(options.detail ? { detail: options.detail } : {}),
+        // Rues OpenStreetMap (hors tunnels) : la porte d'un bâtiment détaillé va sur le mur qui regarde la plus proche.
+        ...(zoneData.osm ? { streets: zoneData.osm.roads.filter((road) => !road.tunnel).map((road) => road.line) } : {}),
+        ...options.buildings,
+      },
+      // Détail par proximité (mode Détaillé) : façades et petits volumes dans les tuiles proches du point visé.
+      proximity: options.proximity === false || options.facadeFocus === null ? null : { ...PROXIMITY_SETTINGS, ...options.proximity },
+      focus: options.facadeFocus === undefined ? { x: 0, y: 0 } : options.facadeFocus,
+      palette: options.palette,
+      // `buildCityAsync` construit les tuiles de départ en tranches, après cette étape.
+      deferTiles: build.deferDetail === true,
+    };
+  }
+
+  const steps = plan.layers.map(
+    (layer): CityStep => ({ layer, label: CITY_LAYER_LABELS[layer], run: run[layer], ...(runAsync[layer] ? { runAsync: runAsync[layer] } : {}) }),
+  );
   // Sol de la vue piéton : mêmes relief et plans d'eau que la ville dessinée.
   const walk = (layers: readonly Object3D[]): WalkInputs | null => {
     try {
@@ -202,6 +223,18 @@ function runStep(step: CityStep): Object3D | CityFailure {
   try {
     return step.run();
   } catch (cause) {
+    console.error(`Construction de la ville : échec de la couche « ${step.label} ».`, cause);
+    return { layer: step.layer, message: errorMessage(cause), cause };
+  }
+}
+
+/** Comme `runStep`, en tranches si l'étape le permet ; une annulation n'est pas un échec de la couche. */
+async function runStepAsync(step: CityStep, pause: () => Promise<void>, signal?: AbortSignal): Promise<Object3D | CityFailure> {
+  if (!step.runAsync) return runStep(step);
+  try {
+    return await step.runAsync({ pause, signal });
+  } catch (cause) {
+    if ((cause as { name?: unknown } | null)?.name === 'AbortError') throw cause;
     console.error(`Construction de la ville : échec de la couche « ${step.label} ».`, cause);
     return { layer: step.layer, message: errorMessage(cause), cause };
   }
@@ -308,7 +341,12 @@ export async function buildCityAsync(
       release();
       throw abortError();
     }
-    built.push(runStep(step));
+    try {
+      built.push(await runStepAsync(step, pause, hooks.signal));
+    } catch (cause) {
+      release();
+      throw cause;
+    }
     // Tuiles détaillées de départ autour du point visé, en tranches (l'interface reste fluide).
     const layerDetails = step.layer === 'batiments' ? details() : null;
     if (layerDetails) {

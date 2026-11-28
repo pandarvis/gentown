@@ -98,6 +98,8 @@ export interface CityDetailsStats {
   readonly removed: number;
   /** Durée (ms) de la construction de la dernière tuile (travail seul, sans les pauses). */
   readonly lastTileMs: number;
+  /** Plus longue tranche de travail (ms) d'une mise à jour découpée sans rendre la main. */
+  readonly longestSliceMs: number;
 }
 
 /**
@@ -173,6 +175,46 @@ function buildingMeshesOf(group: Group): BuildingMesh[] {
  * toute la zone (bâtiments triés par tuile), puis tuiles détaillées autour de `focus`.
  */
 export function createCityBuildings(input: CityBuildingsInput): CityDetails {
+  const prepared = prepareCityBuildings(input);
+  return prepared.assemble(buildBuildings(prepared.baseList, input.heightmap, prepared.baseOptions));
+}
+
+/**
+ * Comme `createCityBuildings`, la version de base (légère, ou toute la ville au niveau
+ * choisi) construite en tranches de `budgetMs` : l'interface reste fluide même sur une
+ * zone de 6 km. Les tuiles de départ restent à construire (`update(focus())`).
+ */
+export async function createCityBuildingsAsync(
+  input: CityBuildingsInput,
+  hooks: DetailUpdateHooks & { readonly signal?: AbortSignal } = {},
+): Promise<CityDetails> {
+  const prepared = prepareCityBuildings({ ...input, deferTiles: true });
+  const now = input.now ?? (() => performance.now());
+  const pause = hooks.pause ?? defaultPause;
+  const budget = hooks.budgetMs ?? DETAIL_SLICE_MS;
+  const builder = createBuildingsBuilder(prepared.baseList, input.heightmap, prepared.baseOptions);
+  let sliceStart = now();
+  for (const building of prepared.baseList) {
+    builder.add(building);
+    if (now() - sliceStart >= budget) {
+      await pause();
+      if (hooks.signal?.aborted) throw abortError();
+      sliceStart = now();
+    }
+  }
+  return prepared.assemble(builder.finish());
+}
+
+/** Ce qu'il faut construire en version de base, et l'assemblage des détails autour. */
+interface PreparedCityBuildings {
+  /** Bâtiments de la version de base, dans l'ordre de construction (triés par tuile avec la proximité). */
+  readonly baseList: readonly Building[];
+  readonly baseOptions: BuildBuildingsOptions;
+  /** Détails de la ville autour de la version de base construite. */
+  assemble(base: Group): CityDetails;
+}
+
+function prepareCityBuildings(input: CityBuildingsInput): PreparedCityBuildings {
   const { buildings, heightmap, options } = input;
   const level: BuildingDetail = options.detail ?? 'simple';
   const now = input.now ?? (() => performance.now());
@@ -236,197 +278,216 @@ export function createCityBuildings(input: CityBuildingsInput): CityDetails {
   let built = 0;
   let removed = 0;
   let lastTileMs = 0;
+  let longestSliceMs = 0;
 
-  if (!proximity) {
-    // Tout au niveau choisi, d'un bloc (le rendu d'avant ; `facadeFocus` reste possible).
-    const group = buildBuildings(buildings, heightmap, { ...options, models: options.models ? models : null });
-    const details: CityDetails = {
-      level,
-      proximity: null,
-      group,
-      buildings,
-      detailedTiles: () => new Set(),
-      focus: () => null,
-      isComplete: () => !options.facadeFocus || level === 'simple',
-      isModel,
-      updateSync: () => {},
-      update: () => Promise.resolve(),
-      busy: () => false,
-      buildComplete: (list, detail) => buildComplete(list, detail),
-      buildCompleteAsync: (list, detail, hooks) => buildCompleteAsync(list, detail, hooks),
-      stats: () => ({ tiles: 0, detailedTiles: 0, detailedBuildings: 0, detailTriangles: 0, facades, extras, built, removed, lastTileMs }),
-      dispose: () => {
-        disposed = true;
-      },
-    };
-    return details;
-  }
+  const size = proximity?.tileSizeM ?? 1;
+  // Avec la proximité, version légère : murs extrudés et toits détaillés, bâtiments triés
+  // par tuile (triangles d'une tuile contigus). Sinon toute la ville au niveau choisi, d'un
+  // bloc (le rendu d'avant ; `facadeFocus` reste possible).
+  const baseList = proximity ? sortByTile(buildings, size) : buildings;
+  const baseOptions: BuildBuildingsOptions = proximity
+    ? { ...options, models: options.models ? models : null, facades: false, facadeFocus: null, facadeContext: context }
+    : { ...options, models: options.models ? models : null };
+  return { baseList, baseOptions, assemble };
 
-  const size = proximity.tileSizeM;
-  // Version légère : murs extrudés et toits détaillés, bâtiments triés par tuile (triangles d'une tuile contigus).
-  const group = buildBuildings(sortByTile(buildings, size), heightmap, {
-    ...options,
-    models: options.models ? models : null,
-    facades: false,
-    facadeFocus: null,
-    facadeContext: context,
-  });
-  const baseMeshes = buildingMeshesOf(group);
-  const tilesGroup = new Group();
-  tilesGroup.name = DETAIL_TILES_NAME;
-  group.add(tilesGroup);
+  function assemble(group: Group): CityDetails {
+    if (!proximity) {
+      const details: CityDetails = {
+        level,
+        proximity: null,
+        group,
+        buildings,
+        detailedTiles: () => new Set(),
+        focus: () => null,
+        isComplete: () => !options.facadeFocus || level === 'simple',
+        isModel,
+        updateSync: () => {},
+        update: () => Promise.resolve(),
+        busy: () => false,
+        buildComplete: (list, detail) => buildComplete(list, detail),
+        buildCompleteAsync: (list, detail, hooks) => buildCompleteAsync(list, detail, hooks),
+        stats: () => ({ tiles: 0, detailedTiles: 0, detailedBuildings: 0, detailTriangles: 0, facades, extras, built, removed, lastTileMs, longestSliceMs }),
+        dispose: () => {
+          disposed = true;
+        },
+      };
+      return details;
+    }
 
-  const tileBuildings = buildingsByTile(
-    sortByTile(buildings, size).filter((b) => !isModel(b.id)),
-    size,
-  );
-  const tileOf = new Map<string, TileKey>();
-  for (const [key, list] of tileBuildings) for (const b of list) tileOf.set(b.id, key);
-  const detailed = new Map<TileKey, Group>();
-  let focus: LocalPoint | null = input.focus;
+    const baseMeshes = buildingMeshesOf(group);
+    const tilesGroup = new Group();
+    tilesGroup.name = DETAIL_TILES_NAME;
+    group.add(tilesGroup);
 
-  const applyHidden = (): void => {
-    for (const mesh of baseMeshes) {
-      setHiddenBuildings(mesh as Mesh<BufferGeometry, Material | Material[]> & { userData: BuildingMesh['userData'] }, (id) => {
-        const key = tileOf.get(id);
-        return key !== undefined && detailed.has(key);
+    const tileBuildings = buildingsByTile(
+      baseList.filter((b) => !isModel(b.id)),
+      size,
+    );
+    const tileOf = new Map<string, TileKey>();
+    for (const [key, list] of tileBuildings) for (const b of list) tileOf.set(b.id, key);
+    const detailed = new Map<TileKey, Group>();
+    let focus: LocalPoint | null = input.focus;
+
+    // Numéro de tuile de chaque bâtiment de chaque mesh léger (-1 : jamais en tuile, monuments),
+    // et tuiles détaillées par numéro : masquer revient à lire deux tableaux par bâtiment.
+    const tileNumbers = new Map<TileKey, number>([...tileBuildings.keys()].map((key, i) => [key, i]));
+    const shownDetailed = new Uint8Array(tileNumbers.size);
+    const meshTiles = baseMeshes.map((mesh) => Int32Array.from(mesh.userData.buildingIds, (id) => tileNumbers.get(tileOf.get(id) ?? '') ?? -1));
+    const applyHidden = (): void => {
+      shownDetailed.fill(0);
+      for (const key of detailed.keys()) shownDetailed[tileNumbers.get(key)!] = 1;
+      baseMeshes.forEach((mesh, m) => {
+        const tiles = meshTiles[m]!;
+        setHiddenBuildings(mesh as Mesh<BufferGeometry, Material | Material[]> & { userData: BuildingMesh['userData'] }, (_id, i) => {
+          const tile = tiles[i]!;
+          return tile >= 0 && shownDetailed[tile] === 1;
+        });
       });
-    }
-  };
-  applyHidden();
+    };
+    applyHidden();
 
-  const attach = (key: TileKey, tile: Group, ms: number): void => {
-    tile.name = `buildings-tile-${key}`;
-    dress(tile);
-    const stats = (tile.userData as BuildingsGroupUserData).stats;
-    if (stats.facades) addStats(facades, stats.facades);
-    if (stats.extras) addStats(extras, stats.extras);
-    tile.userData = { ...tile.userData, tile: key };
-    tilesGroup.add(tile);
-    detailed.set(key, tile);
-    built++;
-    lastTileMs = ms;
-  };
+    const attach = (key: TileKey, tile: Group, ms: number): void => {
+      tile.name = `buildings-tile-${key}`;
+      dress(tile);
+      const stats = (tile.userData as BuildingsGroupUserData).stats;
+      if (stats.facades) addStats(facades, stats.facades);
+      if (stats.extras) addStats(extras, stats.extras);
+      tile.userData = { ...tile.userData, tile: key };
+      tilesGroup.add(tile);
+      detailed.set(key, tile);
+      built++;
+      lastTileMs = ms;
+    };
 
-  const detach = (key: TileKey): void => {
-    const tile = detailed.get(key);
-    if (!tile) return;
-    detailed.delete(key);
-    const stats = (tile.userData as BuildingsGroupUserData).stats;
-    if (stats.facades) addStats(facades, negate(stats.facades));
-    if (stats.extras) addStats(extras, negate(stats.extras));
-    disposeObject(tile);
-    removed++;
-  };
+    const detach = (key: TileKey): void => {
+      const tile = detailed.get(key);
+      if (!tile) return;
+      detailed.delete(key);
+      const stats = (tile.userData as BuildingsGroupUserData).stats;
+      if (stats.facades) addStats(facades, negate(stats.facades));
+      if (stats.extras) addStats(extras, negate(stats.extras));
+      disposeObject(tile);
+      removed++;
+    };
 
-  const target = (at: LocalPoint | null): Set<TileKey> => selectDetailTiles(tileBuildings.keys(), at, proximity, new Set(detailed.keys()));
+    const target = (at: LocalPoint | null): Set<TileKey> => selectDetailTiles(tileBuildings.keys(), at, proximity, new Set(detailed.keys()));
 
-  const updateSync = (at: LocalPoint | null): void => {
-    if (disposed) return;
-    focus = at;
-    const change = detailTilesChange(new Set(detailed.keys()), target(at), at, size);
-    for (const key of change.remove) detach(key);
-    for (const key of change.add) {
-      const t0 = now();
-      const tile = buildBuildings(tileBuildings.get(key)!, heightmap, completeOptions('detaille'));
-      attach(key, tile, now() - t0);
-    }
-    if (change.add.length > 0 || change.remove.length > 0) applyHidden();
-  };
-
-  let running: Promise<void> | null = null;
-  let wanted: LocalPoint | null = focus;
-  let wantedHooks: DetailUpdateHooks = {};
-
-  const stillWanted = (key: TileKey): boolean => !wanted || tileDistance(key, wanted, size) <= proximity.radiusM + proximity.hysteresisM;
-
-  const loop = async (): Promise<void> => {
-    for (;;) {
+    const updateSync = (at: LocalPoint | null): void => {
       if (disposed) return;
-      const pause = wantedHooks.pause ?? defaultPause;
-      const budget = wantedHooks.budgetMs ?? DETAIL_SLICE_MS;
-      const at = wanted;
       focus = at;
       const change = detailTilesChange(new Set(detailed.keys()), target(at), at, size);
       for (const key of change.remove) detach(key);
-      if (change.remove.length > 0) applyHidden();
-      const key = change.add[0];
-      if (key === undefined) return;
-      // Une tuile, en tranches ; abandonnée si le point visé s'en est éloigné entre-temps.
-      const list = tileBuildings.get(key)!;
-      const builder = createBuildingsBuilder(list, heightmap, completeOptions('detaille'));
-      let work = 0;
+      for (const key of change.add) {
+        const t0 = now();
+        const tile = buildBuildings(tileBuildings.get(key)!, heightmap, completeOptions('detaille'));
+        attach(key, tile, now() - t0);
+      }
+      if (change.add.length > 0 || change.remove.length > 0) applyHidden();
+    };
+
+    let running: Promise<void> | null = null;
+    let wanted: LocalPoint | null = focus;
+    let wantedHooks: DetailUpdateHooks = {};
+
+    const stillWanted = (key: TileKey): boolean => !wanted || tileDistance(key, wanted, size) <= proximity.radiusM + proximity.hysteresisM;
+
+    const loop = async (): Promise<void> => {
+      // Début de la tranche en cours (travail sans rendre la main).
       let sliceStart = now();
-      let abandoned = false;
-      for (const building of list) {
-        builder.add(building);
-        if (now() - sliceStart >= budget) {
-          work += now() - sliceStart;
-          await pause();
-          if (disposed) return;
-          if (!stillWanted(key)) {
-            abandoned = true;
-            break;
-          }
-          sliceStart = now();
-        }
-      }
-      if (abandoned) continue;
-      const tile = builder.finish();
-      attach(key, tile, work + (now() - sliceStart));
-      applyHidden();
-      await pause();
-    }
-  };
-
-  if (!input.deferTiles) updateSync(input.focus);
-
-  return {
-    level,
-    proximity,
-    group,
-    buildings,
-    detailedTiles: () => new Set(detailed.keys()),
-    focus: () => focus,
-    isComplete: (id) => isModel(id) || detailed.has(tileOf.get(id) ?? ''),
-    isModel,
-    updateSync,
-    update(at, hooks = {}) {
-      wanted = at;
-      wantedHooks = hooks;
-      if (running) return running;
-      running = loop().finally(() => {
-        running = null;
-      });
-      return running;
-    },
-    busy: () => running !== null,
-    buildComplete,
-    buildCompleteAsync,
-    stats() {
-      let detailTriangles = 0;
-      let detailedBuildings = 0;
-      for (const tile of detailed.values()) {
-        const stats = (tile.userData as BuildingsGroupUserData).stats;
-        detailTriangles += stats.triangles;
-        detailedBuildings += stats.built;
-      }
-      return {
-        tiles: tileBuildings.size,
-        detailedTiles: detailed.size,
-        detailedBuildings,
-        detailTriangles,
-        facades,
-        extras,
-        built,
-        removed,
-        lastTileMs,
+      const yieldNow = async (pause: () => Promise<void>): Promise<void> => {
+        longestSliceMs = Math.max(longestSliceMs, now() - sliceStart);
+        await pause();
+        sliceStart = now();
       };
-    },
-    dispose() {
-      disposed = true;
-    },
-  };
+      for (;;) {
+        if (disposed) return;
+        const pause = wantedHooks.pause ?? defaultPause;
+        const budget = wantedHooks.budgetMs ?? DETAIL_SLICE_MS;
+        const at = wanted;
+        focus = at;
+        const change = detailTilesChange(new Set(detailed.keys()), target(at), at, size);
+        for (const key of change.remove) detach(key);
+        if (change.remove.length > 0) applyHidden();
+        const key = change.add[0];
+        if (key === undefined) {
+          longestSliceMs = Math.max(longestSliceMs, now() - sliceStart);
+          return;
+        }
+        // Une tuile, en tranches ; abandonnée si le point visé s'en est éloigné entre-temps.
+        const list = tileBuildings.get(key)!;
+        const builder = createBuildingsBuilder(list, heightmap, completeOptions('detaille'));
+        let work = 0;
+        let abandoned = false;
+        for (const building of list) {
+          builder.add(building);
+          if (now() - sliceStart >= budget) {
+            work += now() - sliceStart;
+            await yieldNow(pause);
+            if (disposed) return;
+            if (!stillWanted(key)) {
+              abandoned = true;
+              break;
+            }
+          }
+        }
+        if (abandoned) continue;
+        const tile = builder.finish();
+        attach(key, tile, work + (now() - sliceStart));
+        applyHidden();
+        await yieldNow(pause);
+      }
+    };
+
+    if (!input.deferTiles) updateSync(input.focus);
+
+    return {
+      level,
+      proximity,
+      group,
+      buildings,
+      detailedTiles: () => new Set(detailed.keys()),
+      focus: () => focus,
+      isComplete: (id) => isModel(id) || detailed.has(tileOf.get(id) ?? ''),
+      isModel,
+      updateSync,
+      update(at, hooks = {}) {
+        wanted = at;
+        wantedHooks = hooks;
+        if (running) return running;
+        running = loop().finally(() => {
+          running = null;
+        });
+        return running;
+      },
+      busy: () => running !== null,
+      buildComplete,
+      buildCompleteAsync,
+      stats() {
+        let detailTriangles = 0;
+        let detailedBuildings = 0;
+        for (const tile of detailed.values()) {
+          const stats = (tile.userData as BuildingsGroupUserData).stats;
+          detailTriangles += stats.triangles;
+          detailedBuildings += stats.built;
+        }
+        return {
+          tiles: tileBuildings.size,
+          detailedTiles: detailed.size,
+          detailedBuildings,
+          detailTriangles,
+          facades,
+          extras,
+          built,
+          removed,
+          lastTileMs,
+          longestSliceMs,
+        };
+      },
+      dispose() {
+        disposed = true;
+      },
+    };
+  }
 }
 
 /** Copie des comptes, en négatif (retrait d'une tuile). */

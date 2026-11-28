@@ -7,6 +7,7 @@ import { localToScene, sceneToLocal } from '../../geo/sceneAxes';
 import {
   BUILDING_INDEX_ATTRIBUTE,
   buildBuildings,
+  createBuildingsBuilder,
   FACET_INDEX_ATTRIBUTE,
   type BuildingMesh,
   type BuildingsGroupUserData,
@@ -532,5 +533,35 @@ describe('buildBuildings : découpe par le rectangle de la zone', () => {
     const single = buildBuildings([cathedral], flatHeightmap(170), { zoneBounds: bounds });
     const mesh = onlyMesh(single);
     expectClosedVolume(mesh, Math.min(...localPositions(mesh).map((p) => p.altitude)));
+  });
+});
+
+describe('buildBuildings : construction pas à pas', () => {
+  it('normales calculées au fil de la construction : exactement celles de computeVertexNormals', () => {
+    const slope = heightmapFrom({ minX: -400, minY: -400, maxX: 400, maxY: 400 }, 20, (x, y) => 100 + 0.03 * x - 0.02 * y);
+    for (const detail of ['simple', 'detaille'] as const) {
+      const group = buildBuildings(syntheticCity(150, 600, 9), slope, { detail });
+      for (const mesh of meshes(group)) {
+        const normals = (mesh.geometry.getAttribute('normal').array as Float32Array).slice();
+        mesh.geometry.computeVertexNormals();
+        expect(normals).toEqual(mesh.geometry.getAttribute('normal').array);
+      }
+    }
+  });
+
+  it('createBuildingsBuilder : même groupe que buildBuildings, bâtiment par bâtiment', () => {
+    const buildings = syntheticCity(120, 500, 4);
+    const options = { detail: 'detaille' as const, zoneBounds: { minX: -200, minY: -200, maxX: 200, maxY: 200 } };
+    const whole = buildBuildings(buildings, flatHeightmap(100), options);
+    const builder = createBuildingsBuilder(buildings, flatHeightmap(100), options);
+    for (const building of buildings) builder.add(building);
+    expect(builder.added).toBe(buildings.length);
+    const stepwise = builder.finish();
+    expect((stepwise.userData as BuildingsGroupUserData).stats).toEqual((whole.userData as BuildingsGroupUserData).stats);
+    meshes(whole).forEach((mesh, i) => {
+      const other = meshes(stepwise)[i]!;
+      expect(other.geometry.getAttribute('position').array).toEqual(mesh.geometry.getAttribute('position').array);
+      expect(other.userData.buildingIds).toEqual(mesh.userData.buildingIds);
+    });
   });
 });

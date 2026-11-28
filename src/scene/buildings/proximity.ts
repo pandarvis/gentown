@@ -26,11 +26,12 @@ export interface ProximitySettings {
 }
 
 /**
- * Réglages par défaut. 250 m : une tuile du centre d'Albi (environ 130 bâtiments) se
- * construit en 0,1 s environ, découpée en tranches ; 500 m de rayon : la rue, le quartier
- * et le bout de la ville qu'on regarde de près (mesures dans `README.md`).
+ * Réglages par défaut. 200 m : la tuile la plus dense du centre d'Albi (environ 210
+ * bâtiments, 120 000 triangles) se construit en 0,1 à 0,15 s, découpée en tranches de 8 ms,
+ * et se termine (mesh) en une quinzaine de millisecondes ; 500 m de rayon : la rue, le
+ * quartier et le bout de la ville qu'on regarde de près (mesures dans `README.md`).
  */
-export const PROXIMITY_SETTINGS: ProximitySettings = { tileSizeM: 250, radiusM: 500, hysteresisM: 150 };
+export const PROXIMITY_SETTINGS: ProximitySettings = { tileSizeM: 200, radiusM: 500, hysteresisM: 150 };
 
 /** Une tuile : `"ix,iy"`, colonne et rangée de la grille (repère local, origine au centre de la zone). */
 export type TileKey = string;
