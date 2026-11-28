@@ -190,6 +190,20 @@ export function planRoof(building: Building, part: FootprintPolygon): RoofPlan {
   return pitched(pitchDeg, width * Math.tan((pitchDeg * Math.PI) / 180), 'defaut');
 }
 
+const PLANS = new WeakMap<Building, Map<FootprintPolygon, RoofPlan>>();
+
+/**
+ * `planRoof` retenu par bâtiment et partie (objets d'origine, immuables) : le toit et les
+ * petits volumes posés dessus (`extras.ts`) lisent le même plan sans le recalculer.
+ */
+export function planRoofCached(building: Building, part: FootprintPolygon): RoofPlan {
+  let plans = PLANS.get(building);
+  if (!plans) PLANS.set(building, (plans = new Map()));
+  let plan = plans.get(part);
+  if (!plan) plans.set(part, (plan = planRoof(building, part)));
+  return plan;
+}
+
 /** Vrai si le point est dans l'anneau (règle pair-impair). */
 function insideRing(p: LocalPoint, ring: readonly LocalPoint[]): boolean {
   let inside = false;

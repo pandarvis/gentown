@@ -1,9 +1,10 @@
 /**
  * Niveau de détail des bâtiments, réglage global de la ville (« Simple » / « Détaillé »)
- * et point d'extension de l'epic « Bâtiments détaillés » : toits, façades (ce module),
- * puis petits volumes. Voir « Niveau de détail » dans `README.md`.
+ * et point d'extension de l'epic « Bâtiments détaillés » : toits, façades, petits volumes
+ * (cheminées, lucarnes, balcons, devantures). Voir « Niveau de détail » dans `README.md`.
  */
 import { createDetailedRoof, type RoofStats } from './detailedRoof';
+import { createExtrasBuilder, type ExtrasBuilder, type ExtrasStats } from './extras';
 import { createFacadeBuilder, type FacadeBuilder } from './facade';
 import type { FacadeContext, FacadeStats } from './facadePlan';
 import { flatRoof } from './roof';
@@ -12,7 +13,7 @@ import type { RoofBuilder } from './types';
 /**
  * - `simple` : le rendu d'origine, murs extrudés et toits plats (le plus léger) ;
  * - `detaille` : toits à pans réels ou plausibles, acrotères, façades (fenêtres, portes,
- *   soubassements, corniches) ; puis petits volumes.
+ *   soubassements, corniches), petits volumes (cheminées, lucarnes, balcons, devantures).
  */
 export type BuildingDetail = 'simple' | 'detaille';
 
@@ -26,9 +27,8 @@ export function isBuildingDetail(value: unknown): value is BuildingDetail {
 }
 
 /**
- * Ce qu'un niveau de détail construit, en plus des murs extrudés. Les tickets suivants de
- * l'epic y ajoutent leurs constructeurs (petits volumes : cheminées, lucarnes, balcons),
- * appelés par `buildBuildings` comme `roof` et `facade`.
+ * Ce qu'un niveau de détail construit, en plus des murs extrudés : un constructeur par
+ * famille de détails, appelés par `buildBuildings`.
  */
 export interface DetailBuilders {
   /** Toit de chaque bâtiment extrudé (`options.roof` l'emporte s'il est donné). */
@@ -40,6 +40,12 @@ export interface DetailBuilders {
    * du mur extrudé. `null` en Simple (murs extrudés, le rendu d'origine) ou sans contexte.
    */
   readonly facade: FacadeBuilder | null;
+  /**
+   * Petits volumes (mode Détaillé) : une fois par bâtiment extrudé, après le plan des
+   * façades et avant les murs (il peut modifier ce plan : vitrines, portes-fenêtres) ; ses
+   * facettes s'ajoutent après le toit. `null` en Simple ou sans contexte.
+   */
+  readonly extras: ExtrasBuilder | null;
 }
 
 /** Réglages de `detailBuilders` au-delà du niveau. */
@@ -50,6 +56,12 @@ export interface DetailBuildersOptions {
   readonly facades?: FacadeContext | null;
   /** Comptes des façades, remplis pendant la construction. */
   readonly facadeStats?: FacadeStats | null;
+  /** Ville des petits volumes (le même objet que `facades` : index partagé) ; sans lui, pas de petits volumes. */
+  readonly extras?: FacadeContext | null;
+  /** Comptes des petits volumes, remplis pendant la construction. */
+  readonly extrasStats?: ExtrasStats | null;
+  /** `false` : ni cheminées ni lucarnes (toit fourni par `options.roof`, inconnu). Défaut : oui. */
+  readonly roofExtras?: boolean;
 }
 
 /** Constructeurs d'un niveau de détail. */
@@ -60,7 +72,8 @@ export function detailBuilders(detail: BuildingDetail, options: DetailBuildersOp
       roof: createDetailedRoof(roofStats ?? undefined),
       roofStats,
       facade: options.facades ? createFacadeBuilder(options.facades, options.facadeStats ?? null) : null,
+      extras: options.extras ? createExtrasBuilder(options.extras, options.extrasStats ?? null, { roofs: options.roofExtras !== false }) : null,
     };
   }
-  return { roof: flatRoof, roofStats: null, facade: null };
+  return { roof: flatRoof, roofStats: null, facade: null, extras: null };
 }

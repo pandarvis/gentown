@@ -10,9 +10,9 @@ const { buildings } = zoneData.buildings!;
 const group = buildBuildings(buildings, zoneData.terrain, {
   simplifyTolerance: 0.75,
   zoneBounds: localBounds(zoneData.frame), // découpe net sur la zone (comme le terrain)
-  detail: 'detaille', // toits à pans, façades ; 'simple' (défaut) : toits plats, le rendu d'origine
-  streets: roadLines, // axes des rues (portes du mode Détaillé), facultatif
-  facadeFocus: { x: 0, y: 0 }, // façades autour de ce point (budget), facultatif
+  detail: 'detaille', // toits à pans, façades, petits volumes ; 'simple' (défaut) : toits plats, le rendu d'origine
+  streets: roadLines, // axes des rues (portes, balcons et devantures côté rue), facultatif
+  facadeFocus: { x: 0, y: 0 }, // façades et petits volumes autour de ce point (budget), facultatif
 });
 scene.add(group);
 ```
@@ -31,7 +31,11 @@ assemblés dans la vue par `src/scene/city/`.
 - `facadePlan.ts` : plan des façades d'un bâtiment (`createFacadePlanner`, `FACADE_SETTINGS`) :
   sorte de chaque mur, fenêtres, porte, coins des bandes.
 - `facade.ts` : géométrie d'un mur en mode Détaillé (`facadeWall`, `createFacadeBuilder`).
-- `facade.albi.test.ts` : mesures sur les vraies données d'Albi (réseau, ignoré par défaut).
+- `facade.albi.test.ts` : mesures des façades et des petits volumes sur les vraies données
+  d'Albi (réseau, ignoré par défaut).
+- `extras.ts` : petits volumes du mode Détaillé (`createExtrasBuilder`, `EXTRAS_SETTINGS`) :
+  cheminées, lucarnes, balcons, devantures.
+- `extrasGeometry.ts` : géométrie des petits volumes (prismes, balcons, lucarnes), volumes fermés.
 - `roofPlan.ts` : choix du toit d'un bâtiment en mode Détaillé (`planRoof`, `ROOF_SETTINGS`).
 - `roofWings.ts` : décomposition des emprises en L, T, U en ailes rectangulaires.
 - `detailedRoof.ts` : géométrie des toits détaillés (pans, pignons, acrotères), `detailedRoof`.
@@ -111,11 +115,13 @@ données ni bouger la vue (`bindCityView`, `src/scene/city/`).
 
 - **Simple** : exactement le rendu d'avant (murs extrudés, `flatRoof`) : mêmes positions,
   mêmes facettes (testé).
-- **Détaillé** : `detailBuilders('detaille', { roofStats, facades, facadeStats })` donne le
-  toit `createDetailedRoof(stats)` et les façades `createFacadeBuilder(contexte)` (voir
-  « Façades du mode Détaillé ») ; `stats.detail`, `stats.roofs` (formes, raisons,
-  acrotères repliés) et `stats.facades` sont dans le groupe. `facades: false` garde les
-  murs extrudés en Détaillé (tests des toits).
+- **Détaillé** : `detailBuilders('detaille', { roofStats, facades, facadeStats, extras,
+  extrasStats })` donne le toit `createDetailedRoof(stats)`, les façades
+  `createFacadeBuilder(contexte)` (voir « Façades du mode Détaillé ») et les petits volumes
+  `createExtrasBuilder(contexte)` (voir « Petits volumes du mode Détaillé ») ; `stats.detail`,
+  `stats.roofs` (formes, raisons, acrotères repliés), `stats.facades` et `stats.extras` sont
+  dans le groupe. `facades: false` garde les murs extrudés en Détaillé, sans petits volumes
+  (tests des toits) ; `extras: false` retire seulement les petits volumes.
 
 `DetailBuilders` (`detail.ts`) est l'endroit où ajouter un constructeur par famille de
 détails, appelé par `buildBuildings` :
@@ -125,9 +131,12 @@ détails, appelé par `buildBuildings` :
   murs extrudés), puis `facade.wall({ plan, ring, index })` pour chaque mur (côté
   `ring.points[index] → ring.points[index + 1]`), qui renvoie **toutes** les facettes du
   mur à la place du mur extrudé ; le pignon au-dessus de la gouttière reste au toit ;
-- **petits volumes** (cheminées, lucarnes, balcons, devantures) : un `extras` appelé par
-  bâtiment, qui peut relire le plan du toit (`planRoof` : ailes, faîtages, pente ;
-  `fieldHeight` : hauteur du toit en tout point) pour poser une cheminée sur un pan ;
+- **petits volumes** (`extras`, ticket 3/4) : `extras.build(...)` une fois par bâtiment,
+  après `facade.plan` et avant les murs ; il renvoie le plan des façades à construire
+  (modifié : vitrines, portes-fenêtres) et ses facettes, ajoutées après le toit. Il relit le
+  plan du toit (`planRoofCached` : ailes, faîtages, pente ; `fieldHeight` : hauteur du toit
+  en tout point). Façades et petits volumes partagent l'index des emprises et des rues
+  (`facadeIndex`, même objet `FacadeContext`) ;
 - **inventer de façon stable** : `buildingRandom(building.id, 'cheminee')` (une `salt` par
   usage, tirages indépendants) ; même bâtiment → mêmes détails.
 
@@ -197,7 +206,8 @@ corniche. Pas de bandes sous `minBandsHeightM` (2,2 m de haut).
   catégorie « fenêtre ».
 - **Sous-partie `ouverture`** (attribut à part, `Facet.part`) : fond et tableaux des
   fenêtres et portes. Dans le mesh : `userData.facetParts` (`Uint8Array`, un code par
-  facette, `FACET_PARTS` : 0 aucune, 1 `ouverture`), absent en Simple ; à l'export :
+  facette, `FACET_PARTS` : 0 aucune, 1 `ouverture`, puis les petits volumes : 2 `cheminee`,
+  3 `lucarne`, 4 `balcon`, 5 `devanture`), absent en Simple ; à l'export :
   `ExportFacet.part` (graver les creux autrement, par exemple).
 - **Triangulation** des plans verticaux : contour et trous sont rectilignes dans le plan du
   mur ; on les découpe sur la grille de leurs abscisses et altitudes (deux triangles par
@@ -313,6 +323,73 @@ toit à une pente (appentis), ni de demi-croupe ; le faîtage suit toujours le g
 travers dans la réalité). Les altitudes BD TOPO sont parfois bruitées (pente au-delà de
 45° → pente par défaut).
 
+## Petits volumes du mode Détaillé
+
+`extras.ts` (plan), `extrasGeometry.ts` (géométrie), réglages et budget dans
+`EXTRAS_SETTINGS`. Seulement en Détaillé, pour les maisons et immeubles extrudés (ni
+monuments, ni catégorie `autre`, ni constructions légères), à moins de `maxDistanceM`
+(750 m, comme les façades) du point de vue (`stats.extras.beyondDistance`). Hasard stable
+par bâtiment, une `salt` par famille : `cheminees`, `cheminee-<n>-…`, `lucarnes`,
+`lucarnes-forme`, `lucarnes-cotes`, `balcons`, `balcons-motif`, `balcons-etage-<k>`…
+
+- **Cheminées** : maisons et petits immeubles (gouttière à 16 m au plus) à toit à pans ;
+  aucune sous 35 m² d'emprise, 1 jusqu'à 140 m², 2 au-delà, une de moins une fois sur
+  quatre. Prisme de 0,6 × 0,5 m (maison) ou 0,9 × 0,6 m (immeuble), ± 15 %, sur l'aile
+  principale, à 0,2–0,9 m du faîtage, à 0,4 m au moins des murs, jamais sous une autre aile
+  plus haute ni sur une lucarne. **Base enfoncée** de 0,3 m sous le point le plus bas du pan
+  sous sa section (la « tente » de l'aile est concave : son minimum sur la section est à un
+  coin) : aucun vide visible ; haut à 0,5–0,9 m **au-dessus du faîtage**.
+- **Lucarnes** : sur l'aile principale d'un toit à pans dont le faîtage monte d'au moins
+  1,6 m et mesure au moins 6 m de long, six fois sur dix, sur un pan ou les deux. Face avant
+  verticale (1,3 m de large ± 10 %, 1,05 m au-dessus du pan) en retrait de 0,6 m de l'égout,
+  percée d'une fenêtre en creux ; petit toit **à deux pans** (35°) ou **en appentis** (pente
+  de 40 % de celle du pan). Le corps s'enfonce dans le pan (dessous à 0,3 m sous le pan,
+  arrière là où le petit toit passe 0,15 m sous le pan) sans dépasser le faîtage (arrière à
+  0,35 m au moins du faîtage, 4,5 m de profondeur au plus) : sur les toits bas d'Albi (17°),
+  peu de lucarnes, ce qui est fidèle. **Dans l'axe des fenêtres** du mur sous le pan
+  (parallèle au faîtage, du côté du pan, à l'égout), sinon tous les 3,5 m ; 1,2 m au moins
+  entre deux lucarnes, 3 par pan et 6 par bâtiment au plus. Chaque lucarne reste sur son
+  pan : emprise à 0,3 m des murs, et le toit y est ce pan (ni croupe, ni autre aile).
+- **Balcons** : immeubles (catégorie de données et de scène) d'au moins deux étages,
+  55 % d'entre eux ; murs `facade` de contour **côté rue** (une rue à moins de 25 m devant
+  le mur ; sans rues connues, tous) : jamais mitoyens, coupés ni sur cour. Étages tirés
+  (chacun 45 %, au moins un), motif tiré : devant **toutes** les fenêtres, **une sur deux**,
+  ou **filant** sur la rangée ; pas au premier étage au-dessus d'une devanture. Dalle de
+  18 cm (dessus à 10 cm au-dessus du plancher), **garde-corps plein** de 1 m et 8 cm
+  d'épaisseur, saillie de **0,8 à 1,2 m** (tirée par bâtiment), 35 cm de chaque côté de la
+  fenêtre, qui devient une **porte-fenêtre** (elle descend jusqu'à la dalle). Refusé s'il
+  touche une autre ouverture, un autre bâtiment (emprises d'origine), un autre mur du
+  bâtiment, ou sort de la zone ; 16 par bâtiment au plus.
+- **Devantures** : bâtiments dont l'usage BD TOPO (`usage_1` ou `usage_2`, donc aussi les
+  usages mixtes) est « Commercial et services », murs `facade` de contour côté rue d'au
+  moins 3 m. Chaque fenêtre du rez-de-chaussée devient une **vitrine** en creux de 25 cm,
+  plus large (sa travée moins un trumeau de 40 cm, 3,2 m au plus, 1,2 m au moins, à 0,3 m
+  de la porte) et plus haute (de 0,3 m au-dessus du soubassement jusque sous l'enseigne).
+  **Bandeau d'enseigne** de 45 cm en saillie de 8 cm, 12 cm au-dessus des vitrines, 15 cm
+  sous les fenêtres du premier étage et sous la corniche ; d'un seul tenant, coupé à la
+  porte si elle monte jusqu'à lui. La porte reste. Les commerces OSM (`shop=*`) ne sont pas
+  chargés : la BD TOPO suffit (le centre d'Albi a beaucoup d'usages mixtes).
+
+Cohérence avec les façades : vitrines et portes-fenêtres remplacent des fenêtres du plan
+(aucun chevauchement d'ouvertures, testé) ; balcons entre le haut des fenêtres du dessous
+et le haut des leurs ; bandeau sous la corniche. `stats.facades.windows` compte les fenêtres
+du plan avant les petits volumes (une vitrine remplace une fenêtre, `stats.extras.vitrines`).
+
+### Facettes et volumes
+
+- Chaque volume est **fermé** (toutes ses faces, y compris celles enfoncées dans le pan ou
+  collées au mur, tournées vers l'intérieur, jamais vues) : aucune arête ouverte
+  (`openEdgeCount`, testé sur les données d'Albi des fixtures et la ville synthétique,
+  découpe comprise). Faces planes, triangulées sans sommet au milieu d'un côté dans une
+  facette (contours en U du balcon : grille, comme les murs ; pignon de la lucarne :
+  éventail sur les sommets du haut de la face avant).
+- **Catégorie inchangée** (celle du bâtiment) ; sous-partie (`Facet.part`,
+  `userData.facetParts`, `ExportFacet.part`) : `cheminee` (code 2), `lucarne` (3), `balcon`
+  (4), `devanture` (5, le bandeau) ; le creux des vitrines et de la fenêtre d'une lucarne
+  est une `ouverture` (1).
+- Coût : cheminée et bandeau 6 facettes, 12 triangles ; balcon 10 facettes, une trentaine
+  de triangles ; lucarne 7 facettes et le creux de sa fenêtre, une trentaine de triangles.
+
 ## Modèles détaillés (monuments)
 
 `options.models` (`BuildingModelProvider`, appelé une fois avec tous les bâtiments) donne
@@ -363,6 +440,24 @@ if (hit && isBuildingMesh(hit.object)) {
 }
 buildingTriangles(mesh, id); // { start, count } : surligner, exporter…
 ```
+
+## Mesures des petits volumes (28/11/2026)
+
+`facade.albi.test.ts` (`buildCity`, Node 26, mêmes données que les mesures des façades,
+centre 2.1426, 43.9285), comparé au ticket 2/4 (façades seules) :
+
+| Zone | Mode | Ville (triangles) | Bâtiments | Construction | Petits volumes |
+| ---- | ---- | ----------------- | --------- | ------------ | -------------- |
+| 1 km × 1 km | Simple | 81 018 (inchangé) | 33 591 (inchangé) | 169 ms | — |
+| | Détaillé | 1 299 620 (1 093 222 avant, + 19 %) | 1 252 193 (1 045 795, + 20 %) | 1,6 s (1,2 s) | 1 176 bâtiments : 790 cheminées, 140 lucarnes, 2 043 balcons, 1 162 murs à devanture, 3 636 vitrines |
+| 3 km × 3 km | Simple | 469 097 (inchangé) | 231 060 (inchangé) | 0,8 s | — |
+| | Détaillé (à 750 m du centre) | 2 635 523 (2 330 767, + 13 %) | 2 397 486 (2 092 730, + 15 %) | 3,9 s (3,2 s) | 1 954 bâtiments : 1 518 cheminées, 270 lucarnes, 3 010 balcons, 1 634 devantures ; 10 464 bâtiments trop loin |
+| | Détaillé, partout (`facadeFocus: null`) | 7 030 825 (6 409 659) | 6 792 788 | 7,8 s (6,9 s) | 7 511 bâtiments, 7 353 cheminées, 871 lucarnes, 5 954 balcons |
+
+Environ la moitié du surcoût vient des volumes eux-mêmes (balcons surtout), l'autre de la
+grille des murs : une vitrine ou une porte-fenêtre ajoute des altitudes à la triangulation
+du mur qui la porte. Dans le navigateur (Chrome, 1 400 × 850) : 60 images/s en vue
+d'ensemble, en rotation, en vue piéton, à 1 km comme à 3 km (`src/scene/city/README.md`).
 
 ## Mesures des façades (28/11/2026)
 

@@ -359,7 +359,7 @@ describe('toits du mode Détaillé : bord de la zone', () => {
     // Maison de 20 m × 8 m le long de l'est, coupée en x = 4 (bord est de la zone).
     const building = house(rotatedRect(0, 0, 20, 8, 0), { altitudes: roofData(140, 142) });
     const zone = { minX: -50, minY: -50, maxX: 4, maxY: 50 };
-    const group = buildBuildings([building], flatHeightmap(100), { detail: 'detaille', zoneBounds: zone });
+    const group = buildBuildings([building], flatHeightmap(100), { detail: 'detaille', zoneBounds: zone, extras: false }); // le toit seul : sans cheminée qui dépasse du faîtage
     const mesh = group.children[0] as BuildingMesh;
     expect((group.userData as BuildingsGroupUserData).stats.clipped).toBe(1);
     expect(openEdges(mesh, 99)).toBe(0);

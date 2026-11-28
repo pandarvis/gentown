@@ -57,18 +57,20 @@ export interface LocalPoint3 {
 export interface Facet {
   readonly triangles: readonly LocalPoint3[];
   /**
-   * Sous-partie, attribut à part de la catégorie (qui reste celle du bâtiment) :
-   * `ouverture` pour le fond et les tableaux d'une fenêtre ou d'une porte (façades du
-   * mode Détaillé). Absente pour tout le reste. Dans le mesh : `userData.facetParts`.
+   * Sous-partie, attribut à part de la catégorie (qui reste celle du bâtiment), mode
+   * Détaillé : `ouverture` pour le fond et les tableaux d'une fenêtre, d'une porte, d'une
+   * vitrine ou de la fenêtre d'une lucarne ; `cheminee`, `lucarne`, `balcon`, `devanture`
+   * (bandeau d'enseigne) pour les petits volumes (`extras.ts`). Absente pour tout le reste
+   * (murs, toits). Dans le mesh : `userData.facetParts`.
    */
   readonly part?: FacetPart;
 }
 
 /** Sous-parties d'une facette (`Facet.part`), sans effet sur sa catégorie. */
-export type FacetPart = 'ouverture';
+export type FacetPart = 'ouverture' | 'cheminee' | 'lucarne' | 'balcon' | 'devanture';
 
 /** Codes de `userData.facetParts` (indice = code ; 0 : aucune sous-partie). */
-export const FACET_PARTS: readonly (FacetPart | null)[] = [null, 'ouverture'];
+export const FACET_PARTS: readonly (FacetPart | null)[] = [null, 'ouverture', 'cheminee', 'lucarne', 'balcon', 'devanture'];
 
 /** Réglages de `buildBuildings`. */
 export interface BuildBuildingsOptions {
@@ -125,6 +127,12 @@ export interface BuildBuildingsOptions {
    * en mode Détaillé (`facade.ts`), jamais en Simple.
    */
   readonly facades?: boolean;
+  /**
+   * Petits volumes du mode Détaillé (`extras.ts` : cheminées, lucarnes, balcons,
+   * devantures). Défaut : la valeur de `facades` (oui en Détaillé, sauf `facades: false`) ;
+   * jamais en Simple. Avec `options.roof`, ni cheminées ni lucarnes (le toit n'est pas connu).
+   */
+  readonly extras?: boolean;
   /**
    * Point de vue (repère local) des façades du mode Détaillé : seuls les bâtiments à moins
    * de `FACADE_SETTINGS.maxDistanceM` en ont (budget des grandes zones). Défaut `null` :

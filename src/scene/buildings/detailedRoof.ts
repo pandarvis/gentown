@@ -21,7 +21,7 @@ import type { LocalPoint } from '../../geo/types';
 import type { OrientedRect } from './orientedRect';
 import { flatRoof, triangulatePolygon } from './roof';
 import {
-  planRoof,
+  planRoofCached,
   ROOF_KINDS,
   ROOF_REASONS,
   ROOF_SETTINGS,
@@ -553,7 +553,7 @@ export function createDetailedRoof(stats?: RoofStats): RoofBuilder {
       const part = building.footprint.length === 1 ? building.footprint[0]! : sourcePart(building, interiorPoint(polygon));
       let plan = plans.get(part);
       if (!plan) {
-        plan = planRoof(building, part);
+        plan = planRoofCached(building, part);
         plans.set(part, plan);
         if (stats) {
           stats.byKind[plan.kind]++;

@@ -111,7 +111,7 @@ function triangleArea(a: LocalPoint3, b: LocalPoint3, c: LocalPoint3): number {
 }
 
 /** Pousse le triangle tourné vers `normal` (sauf s'il est dégénéré). */
-function pushOriented(out: LocalPoint3[], p: LocalPoint3, q: LocalPoint3, r: LocalPoint3, normal: readonly [number, number, number]): void {
+export function pushOriented(out: LocalPoint3[], p: LocalPoint3, q: LocalPoint3, r: LocalPoint3, normal: readonly [number, number, number]): void {
   if (triangleArea(p, q, r) < MIN_TRIANGLE_AREA_M2) return;
   const ux = q.x - p.x;
   const uy = q.y - p.y;
@@ -125,7 +125,7 @@ function pushOriented(out: LocalPoint3[], p: LocalPoint3, q: LocalPoint3, r: Loc
 }
 
 /** Polygone convexe (sommets alignés permis) en éventail depuis son premier sommet, tourné vers `normal`. */
-function convexFacet(points: readonly LocalPoint3[], normal: readonly [number, number, number], part?: Facet['part']): Facet | null {
+export function convexFacet(points: readonly LocalPoint3[], normal: readonly [number, number, number], part?: Facet['part']): Facet | null {
   const triangles: LocalPoint3[] = [];
   for (let k = 1; k + 1 < points.length; k++) pushOriented(triangles, points[0]!, points[k]!, points[k + 1]!, normal);
   if (triangles.length === 0) return null;
@@ -203,7 +203,7 @@ function insidePolygon(t: number, z: number, polygon: readonly (readonly [number
  * Cases `[t0, t1, z0, z1]` de la grille des abscisses et altitudes d'un polygone rectiligne
  * (contour, trous rectangulaires), qui sont dans le contour et hors des trous.
  */
-function rectilinearCells(
+export function rectilinearCells(
   outline: readonly (readonly [number, number])[],
   holes: readonly (readonly (readonly [number, number])[])[],
 ): [number, number, number, number][] {
@@ -244,7 +244,7 @@ function dedupe(points: (readonly [number, number])[]): (readonly [number, numbe
 }
 
 /** Creux d'une ouverture : fond et quatre faces de tableau (attribut « ouverture »). */
-function openingFacets(a: LocalPoint, frame: ReturnType<typeof wallFrame>, o: Opening): Facet[] {
+export function openingFacets(a: LocalPoint, frame: ReturnType<typeof wallFrame>, o: Opening): Facet[] {
   const p = (t: number, d: number, z: number): LocalPoint3 => ({
     x: a.x + frame.ux * t - frame.nx * d,
     y: a.y + frame.uy * t - frame.ny * d,

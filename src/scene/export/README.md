@@ -29,7 +29,7 @@ Tout est pur : ni DOM ni WebGL (tests Vitest dans Node).
 | `kind` | sol OSM : `routes`, `ponts`, `pont-vieux`, `surfaces`, `cours-d-eau`, `arbres`, `troncs`… |
 | `buildingId` | bâtiments et monuments : identifiant IGN (`cleabs`) |
 | `monumentName` | monument à modèle détaillé (« Cathédrale Sainte-Cécile d'Albi »), ou `Pont-Vieux` |
-| `part` | bâtiments du mode Détaillé : `ouverture` pour le fond et les tableaux d'une fenêtre ou d'une porte (`userData.facetParts` du mesh) ; la catégorie reste celle du bâtiment. Absent sinon |
+| `part` | bâtiments du mode Détaillé : `ouverture` pour le fond et les tableaux d'une fenêtre, d'une porte, d'une vitrine ou de la fenêtre d'une lucarne ; `cheminee`, `lucarne`, `balcon`, `devanture` (bandeau d'enseigne) pour les petits volumes (`userData.facetParts` du mesh) ; la catégorie reste celle du bâtiment. Absent sinon |
 | `normal` | normale unitaire (scène), tournée vers la caméra |
 | `polygon3d` | le polygone 3D **entier**, avant découpe (scène, m) : `outer` trigonométrique vu de devant, `holes` dans l'autre sens |
 | `outer`, `holes` | le morceau sur la pièce : points `{ x, y, depth }` |

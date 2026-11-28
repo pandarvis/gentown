@@ -1,5 +1,5 @@
 /**
- * Mesures des façades du mode Détaillé sur les vraies données d'Albi (réseau : IGN,
+ * Mesures des façades et des petits volumes du mode Détaillé sur les vraies données d'Albi (réseau : IGN,
  * Overpass). Ignoré par défaut ; pour le lancer :
  *
  *   GENTOWN_MESURES_ALBI=1 npx vitest run src/scene/buildings/facade.albi.test.ts
@@ -68,7 +68,8 @@ describe.runIf(env.GENTOWN_MESURES_ALBI === '1')('façades : mesures sur Albi (d
         const stats = (buildings.userData as BuildingsGroupUserData).stats;
         lines.push(
           `${label} : ville ${city.userData.stats.triangles} triangles, bâtiments ${stats.triangles}, ${ms.toFixed(0)} ms` +
-            (stats.facades ? ` ; façades ${JSON.stringify(stats.facades)}` : ''),
+            (stats.facades ? ` ; façades ${JSON.stringify(stats.facades)}` : '') +
+            (stats.extras ? ` ; petits volumes ${JSON.stringify(stats.extras)}` : ''),
         );
         expect(stats.triangles).toBeGreaterThan(0);
       }
