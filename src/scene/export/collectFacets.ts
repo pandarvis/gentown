@@ -1,7 +1,7 @@
 /**
  * `collectFacets(city, exportFrame)` : les facettes de la ville visibles dans le cadre,
  * projetées en millimètres sur la pièce, avec leur catégorie et leur profondeur. Sortie
- * intermédiaire de l'export SVG (format du fichier et parties cachées : étape suivante).
+ * intermédiaire de l'export SVG (parties cachées : `hidden.ts` ; fichier : `svgExport.ts`).
  * Voir `README.md`.
  *
  * Module pur, sans WebGL.

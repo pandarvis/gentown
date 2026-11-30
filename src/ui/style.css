@@ -868,7 +868,9 @@ body.is-framing .zone-load:focus-within {
 .framing-panel[hidden],
 .framing-panel__custom[hidden],
 .framing-panel__error[hidden],
-.framing-panel__empty[hidden] {
+.framing-panel__empty[hidden],
+.framing-panel__progress[hidden],
+.framing-panel__progress-text[hidden] {
   display: none;
 }
 
@@ -1156,6 +1158,61 @@ body.is-framing .zone-load:focus-within {
   font-size: 0.85rem;
 }
 
+/* --- Export SVG (section du panneau de cadrage) --- */
+
+.framing-panel__export {
+  margin-top: 0.9rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid rgb(0 0 0 / 0.1);
+}
+
+.framing-panel__label--small {
+  margin-top: 0.4rem;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.framing-panel__segments--stacked {
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.framing-panel__check {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+  color: #333;
+  cursor: pointer;
+}
+
+.framing-panel__checkbox {
+  margin: 0;
+  accent-color: #d9480f;
+}
+
+.framing-panel__progress {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+}
+
+.framing-panel__bar {
+  flex: 1;
+  height: 0.55rem;
+  accent-color: #d9480f;
+}
+
+.framing-panel__cancel {
+  padding: 0.3rem 0.6rem;
+}
+
+.framing-panel__progress-text {
+  font-variant-numeric: tabular-nums;
+}
+
+.framing-panel__checkbox:focus-visible,
 .framing-panel__segment:focus-visible,
 .framing-panel__button:focus-visible,
 .framing-panel__go:focus-visible,

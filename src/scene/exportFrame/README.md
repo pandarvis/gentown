@@ -27,7 +27,8 @@ const camera = cameraFromExportFrame(frame!);      // PerspectiveCamera ou Ortho
   de chaque côté sur une fenêtre d'au moins 1 000 px (panneau à gauche, données de la
   zone à droite), 16 px sinon. Les marges cèdent sur une fenêtre minuscule.
 - Panneau à gauche (`src/ui/framingPanel.ts`) : format, projection, rappel de l'échelle,
-  « Valider le cadrage », vues enregistrées. « × » ou le bouton de la barre : terminer.
+  « Valider le cadrage », « Exporter en SVG » (`src/ui/svgExportSection.ts`, voir
+  `src/scene/export/README.md`), vues enregistrées. « × » ou le bouton de la barre : terminer.
   Pendant le cadrage, l'aide des commandes est masquée et les panneaux des coins
   s'estompent (opaques au survol) pour laisser voir les bords du cadre.
 
