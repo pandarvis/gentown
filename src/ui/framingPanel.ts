@@ -1,3 +1,4 @@
+import type { Object3D } from 'three';
 import type { SceneExtent } from '../scene/city/stats';
 import { buildExportFrame } from '../scene/exportFrame/exportFrame';
 import {
@@ -31,6 +32,7 @@ import { frameMarginsFor } from '../scene/exportFrame/settings';
 import type { NavigationController } from '../scene/navigation/controller';
 import type { AppState, Store } from '../state';
 import { canFrame, FRAMING_TEXTS as T, frameTag, savedViewLine, scaleText, validatedText } from './framingPanelModel';
+import { mountSvgExportSection } from './svgExportSection';
 
 /** Ce que le mode « Cadrer » demande à la vue 3D (`createViewer`). */
 export interface FramingViewer {
@@ -39,6 +41,8 @@ export interface FramingViewer {
   viewSnapshot(fresh?: boolean): ViewSnapshot;
   viewport(): Viewport;
   cityExtent(): SceneExtent | null;
+  /** Ville affichée (groupe de `buildCity`) : source de l'export SVG. */
+  readonly city: { readonly city: Object3D | null };
 }
 
 export interface FramingPanelOptions {
@@ -173,7 +177,10 @@ export function mountFramingPanel(parent: HTMLElement, options: FramingPanelOpti
   const close = button('framing-panel__close', '×', T.close);
   close.setAttribute('aria-label', T.close);
 
-  panel.append(close, title, intro, formatField, projectionField, scaleField, validate, validated, savedField);
+  panel.append(close, title, intro, formatField, projectionField, scaleField, validate, validated);
+  // Export SVG de la vue validée : bouton, choix du contenu, progression (`svgExportSection.ts`).
+  const svgExport = mountSvgExportSection(panel, { store, city: () => viewer.city.city });
+  panel.append(savedField);
   parent.append(overlay, panel);
 
   // --- État ---------------------------------------------------------------------------
@@ -397,6 +404,7 @@ export function mountFramingPanel(parent: HTMLElement, options: FramingPanelOpti
   return {
     dispose() {
       unsubscribe();
+      svgExport.dispose();
       clearInterval(scaleTimer);
       window.removeEventListener('resize', onResize);
       document.body.classList.remove('is-framing');

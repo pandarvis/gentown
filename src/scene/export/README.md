@@ -1,10 +1,16 @@
 # src/scene/export
 
-Export de la vue cadrée, **première moitié** : les facettes de la ville visibles dans le
-cadre (`appState.exportFrame`, voir `src/scene/exportFrame/README.md`), chacune un
-polygone fermé projeté en **millimètres sur la pièce**, avec sa catégorie, son origine et
-sa profondeur. C'est la sortie intermédiaire de l'export SVG : l'écriture du fichier et le
-traitement des parties cachées (recouvrements) viennent à l'étape suivante.
+Export de la vue cadrée (`appState.exportFrame`, voir `src/scene/exportFrame/README.md`) en
+**fichier SVG** :
+
+1. **facettes** (`collectFacets`) : les facettes de la ville visibles dans le cadre, chacune
+   un polygone fermé projeté en **millimètres sur la pièce**, avec sa catégorie, son origine
+   et sa profondeur ;
+2. **parties cachées** (`removeHiddenParts`) : chaque facette découpée par celles qui sont
+   devant elle, aucune forme n'en recouvre une autre ;
+3. **fichier** (`writeSvg`, `exportSvg`) : un polygone fermé par morceau visible, rangé par
+   catégorie, en mm (voir « Export SVG » plus bas). Bouton « Exporter en SVG » du panneau
+   de cadrage.
 
 ```ts
 import { collectFacets, collectFacetsAsync } from './scene/export';
@@ -173,11 +179,248 @@ Sainte-Cécile et du bas de la rue Sainte-Cécile, Node 26, données réelles
 Le Détaillé multiplie les facettes du cadre par 3,6 ; l'extraction reste sous 1,3 s (et
 `collectFacetsAsync` rend la main pendant la construction des bâtiments, en tranches).
 
+## Export SVG
+
+Le fichier SVG est la **sortie clé** : le programme de l'ébéniste l'ouvre et applique ses
+couleurs selon les catégories et les formes.
+
+```ts
+import { exportSvg } from './scene/export/svgExport';   // chargé à la demande (Clipper)
+
+const { svg, fileName, stats } = await exportSvg(city, appState.get().exportFrame!, {
+  mode: 'visible',          // défaut ; 'empile' : facettes entières, de l'arrière vers l'avant
+  colorPreview: false,      // aperçu en couleurs (palette de la vue 3D)
+  strokeWidthMm: 0.1,       // épaisseur du trait
+  minAreaMm2: 0.05,         // miettes supprimées
+  commune: appState.get().commune,
+  signal, onProgress,       // (fraction, étape) ; AbortError si annulé
+});
+// buildSvg(facets, frame, options) : la même chose, d'un seul tenant, à partir des facettes.
+```
+
+Étapes : facettes du cadre (`collectFacetsAsync`) → parties cachées
+(`removeHiddenPartsAsync`, mode `visible`) ou tri de l'arrière vers l'avant (`empile`) →
+écriture (`writeSvg`). Tout est pur (tests Vitest dans Node, sans WebGL ni DOM) ; le
+téléchargement est dans `src/ui/svgExportSection.ts`.
+
+### Parties cachées (`hidden.ts`)
+
+**Aucune forme du fichier n'en recouvre une autre.** Chaque facette est découpée par
+celles qui sont devant elle ; seules les parties visibles restent.
+
+- **Devant ou derrière, point par point.** Pour une facette plane, la « proximité »
+  `k(x, y)` de son plan est une fonction **affine** de la position sur la pièce
+  (`ExportView.planeNearness`) : `−profondeur` en orthographique, `1 / profondeur` en
+  perspective (l'inverse de la profondeur d'un plan est affine en coordonnées écran). Une
+  facette `B` est donc devant `A` sur un **demi-plan** de la pièce, `k_B − k_A > 0`, dont
+  la frontière est l'image de la droite d'intersection des deux plans.
+- **Partie visible** de `A` = `A − ⋃ (B ∩ demi-plan où B est devant A)`, par opérations
+  booléennes de polygones (Clipper). C'est exact pour des facettes qui **se traversent**
+  (tourelle engagée dans un mur, toits mitoyens, pente du relief sous un pont) : pas
+  d'ordre de tri global, pas d'erreur de l'« algorithme du peintre » (testé : deux plans
+  en X, chacun visible exactement là où il est devant).
+- **Élimination précoce** : grille sur la pièce (boîtes englobantes) ; une facette qui
+  commence derrière la fin de `A` est ignorée ; sur la zone commune des deux boîtes, la
+  différence `k_B − k_A` (affine) est testée aux quatre coins : `B` entièrement devant est
+  prise telle quelle, entièrement derrière est ignorée, sinon coupée par la droite
+  (Sutherland-Hodgman). Les facettes sont traitées de l'avant vers l'arrière ; la relation
+  « devant » étant transitive point par point, une facette **entièrement cachée** ne sert
+  plus d'occultant (ce qu'elle cacherait l'est déjà par ce qui la cache). Une facette plus
+  petite que le seuil des miettes n'est pas découpée (il ne peut rien en rester), mais
+  occulte toujours. (Essayé et écarté : ne faire occulter une facette traitée que par sa
+  partie visible ; même résultat, mais 40 % plus lent sur Albi, les contours visibles étant
+  plus compliqués.)
+- **Par lots** : `A − (lot 1) − (lot 2)…` (3 000 sommets d'occultants par lot) : même
+  résultat, mais chaque opération reste courte, on s'arrête dès que tout est caché, et les
+  occultants qui ne touchent plus la boîte du reste sont sautés. La surface du Tarn, derrière
+  9 800 occultants, passait de 0,7 s d'un bloc à des étapes de moins de 80 ms.
+- **Tranches** (`removeHiddenPartsAsync`) : pause toutes les 25 ms (entre deux facettes ou
+  deux lots), annulable, avancement. Pas de Web Worker : les tranches suffisent (mesures
+  ci-dessous) et les facettes viennent de la ville three.js, sur le fil principal.
+
+**Tolérances** (`DEFAULT_HIDDEN_PARTS_OPTIONS`) :
+
+- **grille de calcul : 0,01 mm** (`CLIPPER_SCALE = 100` unités par mm), la précision du
+  fichier. Clipper calcule en **entiers** : pas de cas dégénéré « presque colinéaire ». Un
+  sommet créé par une découpe est arrondi au centième : deux morceaux voisins peuvent
+  s'écarter de 0,005 mm le long de leur bord commun (recouvrement ou jour de moins de
+  0,01 mm × la longueur du bord, testé) ;
+- **égalité de profondeur : 1 mm** (`depthToleranceM`) : deux plans plus proches que cela
+  sont départagés par l'ordre d'entrée (la facette venue plus tard est devant : routes et
+  eau sur le relief, comme à l'écran) ;
+- **miettes : 0,05 mm²** (`minAreaMm2`, réglable) : morceaux visibles et trous plus petits
+  supprimés. Un trou supprimé est bouché par sa facette : rien ne se recouvre pour autant,
+  ce qu'on voyait par lui étant lui-même une miette.
+
+### Fichier SVG (`svg.ts`)
+
+Écriture volontairement simple et regroupée (`writeSvgDocument`) pour l'adapter au
+programme de l'ébéniste quand on aura un exemple de fichier qu'il lit. Même entrée → même
+fichier, octet pour octet (testé).
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="297mm" height="210mm" viewBox="0 0 297 210">
+<title>gentown – Albi – A4 paysage</title>
+<desc>Commune : Albi (INSEE 81004)
+Zone (WGS84, ouest, sud, est, nord) : …
+Date de l’export : 2026-11-30T12:00:00.000Z
+Format : A4 paysage (297 × 210 mm)
+Projection : orthographique
+Niveau de détail : Simple
+Échelle : 1 cm ≈ 8,6 m (1:860)
+Contenu : parties visibles seulement, aucune forme n’en recouvre une autre
+Données : Bâtiments et relief : © IGN – BD TOPO®, RGE ALTI® (…) ; Rues, eau, végétation : © les contributeurs d’OpenStreetMap, ODbL (…)</desc>
+<metadata>
+<gentown:export xmlns:gentown="urn:gentown:export-svg:1" version="1" commune="Albi" code-insee="81004"
+  zone="2.13640,43.92400,2.14880,43.93300" date="…" cadrage="…" format="A4 paysage" largeur-mm="297"
+  hauteur-mm="210" projection="orthographique" detail="simple" echelle="1 cm ≈ 8,6 m (1:860)"
+  mode="visible" unites="mm" attributions="…"/>
+</metadata>
+<g id="dessin" fill="none" stroke="#000000" stroke-width="0.1" stroke-linejoin="round" stroke-linecap="round">
+<g id="relief" data-categorie="relief">
+<polygon class="relief" data-categorie="relief" data-type="terrain" data-facette="12" points="0,183.6 4.12,180.05 …"/>
+…
+</g>
+<g id="vegetation" data-categorie="vegetation">…</g>
+<g id="eau" data-categorie="eau">…</g>
+<g id="route" data-categorie="route">…</g>
+<g id="maison" data-categorie="maison">…</g>
+<g id="immeuble" data-categorie="immeuble">…</g>
+<g id="monument" data-categorie="monument">
+<polygon class="monument" data-categorie="monument" data-type="toit" data-id="BATIMENT0000000…" data-nom="Cathédrale Sainte-Cécile d&apos;Albi" data-facette="4711" points="…"/>
+</g>
+</g>
+</svg>
+```
+
+- **Unités** : `width`/`height` en mm au format de la pièce, `viewBox` en mm (origine en
+  haut à gauche, y vers le bas) : une unité = 1 mm. Coordonnées **arrondies au centième de
+  mm**, sans zéros inutiles (`12`, `12.5`, `12.34`).
+- **Formes** : un élément par **morceau visible** ; une facette visible en plusieurs
+  morceaux donne plusieurs éléments (même `data-facette`). Contour seul : `<polygon>`
+  (fermé implicitement, premier point non répété). Morceau **à trous** : `<path
+  fill-rule="evenodd" d="M… L… Z M… L… Z">`, contour puis trous, chaque sous-chemin fermé par
+  `Z`. Choix : un élément = une surface d'un seul tenant, que le programme peut colorer ou
+  découper telle quelle ; `<polygon>` dès que possible (le plus simple à lire). Contour dans
+  le sens trigonométrique tel qu'on le voit, trous dans l'autre sens (inutile avec
+  `evenodd`, mais cohérent avec `ExportFacet`).
+- **Catégories** : un `<g id="…" data-categorie="…">` par catégorie, **toujours tous
+  présents** (éventuellement vides), dans l'ordre fixe `relief`, `vegetation`, `eau`,
+  `route`, `maison`, `immeuble`, `monument` (`SVG_CATEGORY_ORDER` = `SCENE_CATEGORIES`).
+  Sur chaque élément : `class` et `data-categorie` (la catégorie), `data-type` (sous-type),
+  `data-id` (identifiant IGN du bâtiment ou du monument) et `data-nom` (nom du monument)
+  quand ils existent, `data-facette` (numéro de la facette 3D d'origine).
+- **`data-type`** (`facetType.ts`, en français sans accents) : bâtiments et monuments `mur`,
+  `toit`, `dessous` (selon la normale), ou leur sous-partie du mode Détaillé `ouverture`
+  (fond et tableaux d'une fenêtre, d'une porte ou d'une vitrine : la géométrie ne dit pas
+  laquelle), `cheminee`, `lucarne`, `balcon`, `devanture` ; `terrain` ; `route`, `pont`
+  (dont le Pont-Vieux, catégorie `monument`) ; `plan-d-eau`, `cours-d-eau` ;
+  `espace-vert`, `arbre`, `tronc`.
+- **Pas de couleur imposée** : `fill="none"`, trait noir `stroke-width="0.1"` (mm,
+  réglable), `stroke-linejoin="round"`, posés **une fois** sur `<g id="dessin">` et hérités
+  (fichier plus léger). Si le programme ne gère pas l'héritage, c'est dans
+  `writeSvgDocument` qu'il faut les recopier sur chaque élément.
+- **Aperçu en couleurs** (option, désactivée par défaut) : `fill` de la palette
+  (`src/scene/palette.ts`) sur chaque groupe de catégorie, celle du sous-type sur l'élément
+  (troncs).
+- **Métadonnées** : `<title>`, `<desc>` lisible, et `<metadata>` avec un élément
+  `gentown:export` dont les attributs reprennent chaque valeur (espace de noms
+  `urn:gentown:export-svg:1`).
+- **Nom du fichier** : `gentown-<commune>-<date>-<format>.svg`, par exemple
+  `gentown-albi-2026-11-30-a4-paysage.svg` ; pièce sur mesure : `…-600x400mm.svg`.
+
+**Option « Facettes empilées »** (`mode: 'empile'`) : facettes **entières**, sans découpe,
+triées de l'arrière vers l'avant (profondeur moyenne décroissante, puis profondeur
+maximale, puis rang) : le dessin est juste à l'écran par l'ordre du peintre, mais les
+parties cachées restent dans le fichier (et l'ordre moyen peut se tromper sur des facettes
+qui se traversent). Même balisage par élément, mais **un seul groupe**
+`<g id="facettes-empilees" data-ordre="arriere-vers-avant">` : regrouper par catégorie
+casserait l'ordre du peintre. Plus rapide (pas de calcul de parties cachées).
+
+### Interface (`src/ui/svgExportSection.ts`)
+
+Section « Export SVG » du panneau de cadrage, sous « Valider le cadrage » : contenu
+« Visible seulement (recommandé) » / « Facettes empilées », case « Aperçu en couleurs »,
+bouton **« Exporter en SVG »** (actif quand un cadrage est validé et la ville prête), barre
+de progression avec l'étape en cours et bouton « Annuler », puis compte rendu (« … :
+9 354 polygones, 13 720 facettes entièrement cachées retirées, 2,0 Mo, en 4,9 s. ») et
+téléchargement. Le module d'export et Clipper sont **chargés à la demande** (morceau à part
+du build). Changer de cadrage, de ville ou quitter le cadrage annule l'export en cours.
+Textes et état d'affichage purs, testés : `svgExportModel.ts`.
+
+### Dépendance : Clipper (`clipper-lib`)
+
+`clipper-lib` 6.4.2 : la traduction JavaScript de **Clipper** d'Angus Johnson, la
+bibliothèque de référence des opérations booléennes de polygones (très utilisée en CAO et
+en découpe). Choisie parce qu'elle calcule en **coordonnées entières** (robuste : pas
+d'échec sur les cas presque dégénérés qu'on rencontre forcément sur 50 000 facettes) ; sans
+dépendance, licence Boost (libre), environ 200 000 téléchargements par semaine ; environ 125 Ko (37 Ko compressé, avec le code de l'export)
+minifié, chargé seulement au moment d'exporter. Les bibliothèques en virgule flottante
+(`polygon-clipping`, `martinez-polygon-clipping`) ont des échecs connus sur les cas limites.
+Types : `@types/clipper-lib` (développement). Accès : `clipper.ts` (le paquet est en
+CommonJS).
+
+### Mesures (30/11/2026, Node 26, données réelles d'Albi)
+
+Zone de 1 km × 1 km centrée sur 2.1426, 43.9285 (2 115 bâtiments). Cadrage A4 paysage relevé
+dans le navigateur (cathédrale, palais de la Berbie, Pont-Vieux, du sud-est,
+`svgExport.albi.test.ts`), et le même rapproché 2,5 fois. « Facettes » : sortie de
+`collectFacets` ; « Tranche max » : plus longue durée sans rendre la main de
+`removeHiddenPartsAsync`.
+
+| Cadrage | Facettes (collecte) | Visibles / cachées | Parties cachées | Tranche max | Éléments, taille | Empilées : éléments, taille |
+|---|---|---|---|---|---|---|
+| Simple, perspective, 1 cm ≈ 17 m | 11 852 (0,15 s) | 7 292 / 4 560 | 1,1 s | 46 ms | 7 852, 1,41 Mo | 11 574, 1,78 Mo |
+| Simple, perspective, 1 cm ≈ 6,9 m | 3 454 (0,05 s) | 1 839 / 1 615 | 0,32 s | 59 ms | 2 001, 0,35 Mo | 3 406, 0,51 Mo |
+| Simple, orthographique, 1 cm ≈ 17 m | 10 753 (0,09 s) | 6 788 / 3 965 | 0,97 s | 50 ms | 7 332, 1,31 Mo | 10 578, 1,65 Mo |
+| Simple, orthographique, 1 cm ≈ 6,9 m | 2 850 (0,03 s) | 1 626 / 1 224 | 0,21 s | 25 ms | 1 735, 0,30 Mo | 2 824, 0,42 Mo |
+| Détaillé, perspective, 1 cm ≈ 17 m | 52 532 (0,66 s) | 16 641 / 35 891 | 8,8 s | 95 ms | 17 434, 3,84 Mo | 31 897, 6,09 Mo |
+| Détaillé, perspective, 1 cm ≈ 6,9 m | 8 676 (0,30 s) | 3 561 / 5 115 | 1,8 s | 39 ms | 3 799, 0,77 Mo | 8 360, 1,52 Mo |
+| Détaillé, orthographique, 1 cm ≈ 17 m | 49 999 (0,53 s) | 14 924 / 35 075 | 7,5 s | 113 ms | 15 659, 3,39 Mo | 27 699, 5,35 Mo |
+| Détaillé, orthographique, 1 cm ≈ 6,9 m | 9 017 (0,26 s) | 3 606 / 5 411 | 1,7 s | 42 ms | 3 812, 0,79 Mo | 8 617, 1,61 Mo |
+
+Les opérations booléennes font 85 à 90 % du calcul ; l'écriture du fichier, moins de 0,13 s.
+En Détaillé sur une vue large, deux facettes sur trois sont entièrement cachées (façades
+arrière, cours) et les fenêtres lointaines sont des miettes : le fichier « visible » a moins
+d'éléments que l'« empilé » et pèse 40 % de moins. Avant le traitement par lots et
+l'abandon des facettes plus petites que le seuil, le pire cas prenait 18 s, dont 0,7 s d'un
+bloc.
+
+Vérifié dans le navigateur (`npm run dev`, Chromium, Albi 1 km, A4 paysage, perspective,
+cadrage cathédrale – Berbie – Pont-Vieux, 1 cm ≈ 12 m) : Simple, 4 317 polygones, 749 Ko,
+1,0 s ; Détaillé, 9 354 polygones, 2,0 Mo, 4,9 s, **57 ms au plus entre deux images**
+pendant le calcul ; « Annuler » à 35 % : « Export annulé. », aucun fichier. Le SVG,
+superposé au cadre, redonne exactement la vue (Tarn, île, Pont-Vieux, palais de la Berbie,
+cathédrale, rues) ; perspective et orthographique, Simple et Détaillé (fenêtres, balcons,
+arches du Pont-Vieux), en contours seuls et en aperçu couleurs. Un trait qui traverse l'eau
+est la limite de deux surfaces d'eau de niveaux différents (deux facettes) : c'est la
+géométrie.
+
+Fichier d'exemple réel : `docs/exemples/` (voir son `README.md`).
+
+Pour refaire les mesures (réseau : IGN et Overpass ; `GENTOWN_SVG_SORTIE=<dossier>` garde
+les fichiers, `GENTOWN_SVG_CAS=detaille-perspective-x1` un seul cas) :
+
+```sh
+GENTOWN_MESURES_ALBI=1 GENTOWN_CACHE_DIR=/tmp/gentown npx vitest run src/scene/export/svgExport.albi.test.ts
+```
+
 ## Limites connues
 
-- **Parties cachées** non traitées : une facette cachée derrière un bâtiment est rendue
-  (étape suivante). Les volumes qui se recoupent (tourelle engagée dans un mur, bâtiments
-  mitoyens) aussi.
+- **Format du programme de l'ébéniste** inconnu : le format écrit est celui recommandé
+  (catégories en groupes et en attributs, `fill="none"`) ; à adapter dans
+  `writeSvgDocument` quand on aura un fichier qu'il lit (styles recopiés sur chaque
+  élément, `<path>` partout, autre nom d'attribut…).
+- **Parties cachées** : à 0,01 mm près le long des bords communs (grille de calcul) ; deux
+  plans à moins de 1 mm de profondeur l'un de l'autre sont départagés par l'ordre des
+  meshes. Une facette fusionnée avec tolérance (2 cm au plus hors de son plan) est traitée
+  comme plane (son plan moyen).
+- Le **calcul des parties cachées** dure jusqu'à une dizaine de secondes sur une vue large
+  en Détaillé (50 000 facettes), sans figer l'interface. Pas de Web Worker ; si la ville
+  grandit, les facettes (des tableaux simples) pourraient lui être confiées.
+- `data-type` `ouverture` ne distingue pas fenêtre, porte et vitrine (la géométrie
+  exportée ne le dit pas).
 - La fusion ne passe que par des arêtes communes **aux mêmes sommets** : deux triangles
   coplanaires séparés par une jonction en T restent deux facettes.
 - Un polygone fusionné avec tolérance n'est pas rigoureusement plan (2 cm au plus) : sa
@@ -196,3 +439,12 @@ Le Détaillé multiplie les facettes du cadre par 3,6 ; l'extraction reste sous 
 - `export.fixtures.ts` : cadrages et meshes de test (cube, grilles).
 - `collectFacets.albi.test.ts` : mesures sur les données réelles (ignoré par défaut).
 - `collectFacets.detail.test.ts` : facettes des bâtiments du mode Détaillé (sous-parties, plans, creux).
+- `hidden.ts` : parties cachées (`removeHiddenParts`, `removeHiddenPartsAsync`), tolérances.
+- `clipper.ts` : accès à Clipper (`clipper-lib`).
+- `facetType.ts` : sous-type d'une facette (`data-type`).
+- `svg.ts` : écriture du fichier SVG (`writeSvg`, `writeSvgDocument`), format des nombres.
+- `svgExport.ts` : export complet (`exportSvg`, `buildSvg`), facettes empilées, métadonnées,
+  nom du fichier.
+- `hidden.test.ts`, `svgExport.test.ts` : parties cachées et fichier (Vitest, sans WebGL).
+- `svgExport.albi.test.ts` : mesures de l'export sur Albi (ignoré par défaut).
+- `svgExample.albi.test.ts` : refait le fichier d'exemple de `docs/exemples/` (ignoré par défaut).

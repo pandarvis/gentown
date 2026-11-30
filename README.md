@@ -123,9 +123,19 @@ la vue à travers lui. Le panneau de gauche règle :
 « Valider le cadrage » enregistre la vue à exporter dans `appState.exportFrame` (caméra,
 projection, format physique, zone, date). « Enregistrer cette vue » la garde sous un nom
 (navigateur, par zone) pour y revenir plus tard. Détails et contrat de l'export :
-`src/scene/exportFrame/README.md`. Les facettes visibles dans ce cadre, projetées en
-millimètres sur la pièce avec leur catégorie (première moitié de l'export SVG) :
-`src/scene/export/README.md`.
+`src/scene/exportFrame/README.md`.
+
+### Exporter en SVG
+
+Une fois le cadrage validé, **« Exporter en SVG »** (même panneau) produit le fichier
+`gentown-<commune>-<date>-<format>.svg` : la vue cadrée, en millimètres au format de la
+pièce, **une forme fermée par partie visible** (les parties cachées sont retirées : rien ne
+se recouvre), rangée par catégorie (`maison`, `immeuble`, `monument`, `route`, `eau`,
+`vegetation`, `relief`) avec son sous-type (`mur`, `toit`, `ouverture`, `pont`…), sans
+couleur imposée (contours noirs fins). Options : « Facettes empilées » (facettes entières,
+de l'arrière vers l'avant), « Aperçu en couleurs ». Le calcul (quelques secondes en
+Détaillé) affiche sa progression et peut être annulé. Format du fichier, méthode et
+mesures : `src/scene/export/README.md` ; exemple réel : `docs/exemples/`.
 
 ## Tester et construire
 
@@ -143,7 +153,8 @@ Mayhem vérifie chaque travail avec `npm ci`, `npm test` et `npm run build` (voi
   (`palette.ts`), terrain (`terrain/`), bâtiments (`buildings/`), routes, eau et végétation
   (`ground/`), monuments détaillés (`monuments/`), leur assemblage en ville (`city/`) et
   la navigation, vue du ciel et vue piéton (`navigation/`), le cadrage de la vue à exporter
-  (`exportFrame/`) et les facettes de la vue cadrée, projetées sur la pièce (`export/`).
+  (`exportFrame/`) et l'export SVG de la vue cadrée (`export/` : facettes, parties cachées,
+  fichier).
 - `src/geo/` : géographie (géocodage, coordonnées, choix de la zone).
 - `src/data/` : données de la zone : bâtiments (`buildings/`), OpenStreetMap (`osm/`),
   relief (`terrain/`), et leur chargement commun avec cache et progression (`zone/`).

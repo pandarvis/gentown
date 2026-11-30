@@ -1,6 +1,7 @@
 /**
- * Export de la vue cadrée : facettes visibles, projetées en millimètres sur la pièce.
- * Point d'entrée : `collectFacets`. Voir `README.md`.
+ * Export de la vue cadrée : facettes visibles, projetées en millimètres sur la pièce
+ * (`collectFacets`), parties cachées (`removeHiddenParts`), fichier SVG (`exportSvg`,
+ * `buildSvg`, `writeSvg`). Voir `README.md`.
  */
 export {
   collectFacets,
@@ -18,3 +19,40 @@ export { projectFacet, type PiecePoint, type ProjectedPiece } from './project';
 export { boundaryRings, insideRing, ringArea, simplifyRing, type Point2 } from './rings';
 export { facetSourcesOf, type FacetSourceMesh } from './sources';
 export { ExportView, type ViewPoint } from './view';
+export { facetType } from './facetType';
+export {
+  CLIPPER_SCALE,
+  DEFAULT_HIDDEN_PARTS_OPTIONS,
+  removeHiddenParts,
+  removeHiddenPartsAsync,
+  type HiddenPartsAsyncOptions,
+  type HiddenPartsOptions,
+  type HiddenPartsResult,
+  type HiddenPartsStats,
+  type MmPoint,
+  type VisibleFacet,
+  type VisiblePiece,
+} from './hidden';
+export {
+  DEFAULT_STROKE_WIDTH_MM,
+  SVG_CATEGORY_ORDER,
+  writeSvg,
+  writeSvgDocument,
+  type SvgDocument,
+  type SvgExportMode,
+  type SvgMetadata,
+  type SvgShape,
+  type SvgStyle,
+} from './svg';
+export {
+  buildSvg,
+  exportSvg,
+  stackedShapes,
+  svgFileName,
+  visibleShapes,
+  type SvgExportAsyncOptions,
+  type SvgExportOptions,
+  type SvgExportPhase,
+  type SvgExportResult,
+  type SvgExportStats,
+} from './svgExport';

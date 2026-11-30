@@ -115,6 +115,39 @@ export class ExportView {
   }
 
   /**
+   * « Proximité » du plan `normal · P = offset` (scène) en chaque point de la pièce :
+   * coefficients `(a, b, c)` tels que `k(x, y) = a·x + b·y + c` (x, y en mm sur la pièce)
+   * **croît vers la caméra**. `k` est exactement affine sur la pièce : `−profondeur` en
+   * orthographique, `1 / profondeur` en perspective (l'inverse de la profondeur d'un plan
+   * est affine en coordonnées écran). Deux plans se comparent donc point par point par une
+   * différence affine : la frontière « devant / derrière » est une droite sur la pièce.
+   * `null` si le plan est vu exactement par la tranche.
+   */
+  planeNearness(normal: ScenePoint, offset: number): { a: number; b: number; c: number } | null {
+    const n = this.directionToView(normal);
+    const v = this.v;
+    const c = offset + n.x * v[12]! + n.y * v[13]! + n.z * v[14]!;
+    const p = this.p;
+    // ndcX = 2x / W − 1 ; ndcY = 1 − 2y / H.
+    const ax = 2 / this.widthMm;
+    const ay = -2 / this.heightMm;
+    if (this.ortho) {
+      if (Math.abs(n.z) < 1e-12) return null;
+      // X = (ndcX − p12) / p0 ; Y = (ndcY − p13) / p5 ; depth = (n.x X + n.y Y − c) / n.z.
+      const kx = n.x / (p[0]! * n.z);
+      const ky = n.y / (p[5]! * n.z);
+      const k0 = (n.x * (-1 - p[12]!)) / (p[0]! * n.z) + (n.y * (1 - p[13]!)) / (p[5]! * n.z) - c / n.z;
+      return { a: -kx * ax, b: -ky * ay, c: -k0 };
+    }
+    if (Math.abs(c) < 1e-12) return null;
+    // 1 / depth = (n.x rx + n.y ry − n.z) / c, rx = (ndcX + p8) / p0, ry = (ndcY + p9) / p5.
+    const kx = n.x / (p[0]! * c);
+    const ky = n.y / (p[5]! * c);
+    const k0 = (n.x * (-1 + p[8]!)) / (p[0]! * c) + (n.y * (1 + p[9]!)) / (p[5]! * c) - n.z / c;
+    return { a: kx * ax, b: ky * ay, c: k0 };
+  }
+
+  /**
    * Profondeur, au point `(x, y)` du cadre (coordonnées normalisées), du plan
    * `normal · P = offset` (scène). `null` si le plan est vu par la tranche.
    */
