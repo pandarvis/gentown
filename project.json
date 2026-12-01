@@ -1,0 +1,53 @@
+{
+  "format": 1,
+  "vision": "gentown est un outil interne, local, pour une ébéniste qui réalise des pièces en bois en style low poly pour une clientèle exigeante.\n\nUsage : elle tape un nom de ville. gentown trouve la ville via une API gratuite de géocodage, elle choisit une zone, puis gentown récupère les données réelles (bâtiments et hauteurs IGN BD TOPO, routes/eau/végétation OpenStreetMap, relief IGN RGE ALTI) et génère la ville en 3D low poly avec three.js. Elle s'y promène (vue du ciel et à hauteur de piéton), cadre une vue et l'exporte en SVG.\n\nLe SVG est la sortie clé : chaque facette est un polygone fermé, catégorisé (maison, immeuble, monument, route, eau, végétation, relief). Son propre programme s'en sert pour appliquer les couleurs selon les formes.\n\nContraintes : API gratuites uniquement ; application web locale dans le navigateur, sans installation particulière ; France d'abord (données IGN). Premier cas réel : la commande pour Albi.\n\nSuccès : elle reconnaît sa ville dans la vue exportée. Échecs à éviter : monuments connus méconnaissables (Albi : cathédrale Sainte-Cécile, Palais de la Berbie, Pont-Vieux, collégiale Saint-Salvi) ; proportions et relief non respectés (berges du Tarn).",
+  "summary": "Modéliseur de ville 3D low poly (three.js) basé sur des API d'urbanisme gratuites, avec balade et export SVG catégorisé pour une ébéniste.",
+  "drive": "all",
+  "routing": [],
+  "method": "none",
+  "aidlcMode": null,
+  "epics": [
+    {
+      "id": "af95418b-b21e-405e-aa2b-56666dbfc8c4",
+      "title": "Socle et recherche de ville",
+      "description": "Application web locale (three.js) ouverte dans le navigateur. Saisie d'un nom de ville, géocodage via une API gratuite, choix de la zone à modéliser (ex. centre historique d'Albi).",
+      "status": "done"
+    },
+    {
+      "id": "f4ec9778-9867-4bf7-987b-2b88f38a4a60",
+      "title": "Données urbaines et relief",
+      "description": "Récupérer les bâtiments avec hauteur réelle (IGN BD TOPO), routes, eau et végétation (OpenStreetMap), relief (IGN RGE ALTI). Cache local des données. API gratuites uniquement.",
+      "status": "done"
+    },
+    {
+      "id": "7d8c76c3-24ca-45c8-8618-4e608bafdb68",
+      "title": "Génération 3D low poly",
+      "description": "Construire terrain, bâtiments, routes et cours d'eau en low poly avec three.js, en respectant les proportions et le relief réels.",
+      "status": "done"
+    },
+    {
+      "id": "69daac54-f47e-49dc-8be1-85d521c5d1b3",
+      "title": "Monuments reconnaissables",
+      "description": "Repérer les monuments connus et leur appliquer un modèle low poly plus détaillé et reconnaissable. Premier cas : Albi (cathédrale Sainte-Cécile, Palais de la Berbie, Pont-Vieux, collégiale Saint-Salvi).",
+      "status": "done"
+    },
+    {
+      "id": "32d0479e-af38-4059-b6e4-0f5610ee572f",
+      "title": "Balade et cadrage",
+      "description": "Navigation dans la ville : vue du ciel et vue à hauteur de piéton. Cadrage de la vue à exporter.",
+      "status": "done"
+    },
+    {
+      "id": "88402229-542f-4f99-b75c-08486313f025",
+      "title": "Bâtiments détaillés",
+      "description": "Rendre les bâtiments plus détaillés et plus agréables à regarder : toits réels à pans (BD TOPO, OSM), façades (fenêtres, portes, corniches), petits volumes (cheminées, lucarnes, balcons, devantures), détails inventés de façon plausible et stable quand la donnée manque. Option Simple / Détaillé pour la balade et pour l'export.",
+      "status": "done"
+    },
+    {
+      "id": "d4a5fe12-a8d6-4743-94d2-5b13ccd521f6",
+      "title": "Export SVG catégorisé",
+      "description": "Exporter la vue cadrée en SVG : chaque facette est un polygone fermé portant sa catégorie (maison, immeuble, monument, route, eau, végétation, relief), exploitable par le programme de coloration de l'ébéniste. Par défaut : parties visibles seulement, sans recouvrement ; option facettes empilées. Format à valider avec le programme de l'ébéniste.",
+      "status": "done"
+    }
+  ]
+}
